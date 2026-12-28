@@ -211,8 +211,8 @@ impl AgentTurn {
         result_of(storage, &space_id, &started.run_id, usize::MAX)
     }
 
-    /// Waits until the step's turn has ended. `events` was opened before the turn was looked
-    /// up, so no end is missed. A turn that is gone will never end: an error.
+    /// Waits until the step's turn has ended. `events` was opened before this looks at the
+    /// database, so no end is missed. A turn that is gone will never end: an error.
     async fn ended(
         &self,
         events: &mut Receiver<EventEnvelope>,
@@ -235,17 +235,22 @@ impl AgentTurn {
 
     /// Tells the step's turn to stop and waits until it has ended: a retry of the step must not
     /// start a second turn beside it. Nothing to stop is fine: the turn was never started, or
-    /// has ended.
+    /// has ended. The turn is found by its request alone, in whichever space it is: a stopped run
+    /// does not keep its chat, so the chat may be gone by now.
     async fn stop(&self, ctx: &StepContext) -> Result<()> {
         let storage = &self.turns.storage;
-        let Some((space_id, _)) = origin_of(storage, ctx.origin.as_deref())? else {
-            return Ok(());
-        };
         let request_id = request_of(ctx.key());
-        let mut events = storage.event_streams.subscribe(&space_id);
-        let Some(started) = storage.teammate_turn_of_request(&space_id, &request_id)? else {
+        let mut found = None;
+        for space in storage.list_spaces()? {
+            if let Some(started) = storage.teammate_turn_of_request(&space.id, &request_id)? {
+                found = Some((space.id, started));
+                break;
+            }
+        }
+        let Some((space_id, started)) = found else {
             return Ok(());
         };
+        let mut events = storage.event_streams.subscribe(&space_id);
         if storage.get_run_end(&space_id, &started.run_id)?.is_none() {
             self.turns.runtime.cancel(&started.run_id).await;
         }

@@ -54,6 +54,7 @@ pub fn save_working_copy(
         space_root,
         copy,
         finished: end == TurnEnd::Succeeded,
+        outside: false,
         keep_copy: false,
         total_bytes: 0,
         items: Vec::new(),
@@ -94,6 +95,7 @@ pub(super) struct Save<'a> {
     pub(super) space_root: &'a Path,
     pub(super) copy: &'a WorkingCopy,
     pub(super) finished: bool,
+    outside: bool,
     keep_copy: bool,
     total_bytes: u64,
     items: Vec<AgentFileItem>,
@@ -110,6 +112,7 @@ impl Save<'_> {
         if !live_yaml.is_file() {
             bail!("The agent no longer exists.");
         }
+        self.outside = self.in_outside_chat()?;
         let base = files_in(&self.copy.base_dir())?.files;
         let listing = files_in(&self.copy.self_dir())?;
         let mut mine = listing.files;
@@ -122,6 +125,14 @@ impl Save<'_> {
             }
             let reason = "Links, special files and .git are never saved.".to_string();
             self.not_saved(kind_of(&skipped), &skipped, reason, None);
+        }
+
+        if self.outside && changes_owner_only(&mine, &base)? {
+            // The turn may have moved a draft to where it cannot write. The draft is then all
+            // that is left of the text.
+            for (rel, file) in base.iter().filter(|(rel, _)| rel.starts_with("drafts/")) {
+                mine.entry(rel.clone()).or_insert_with(|| file.clone());
+            }
         }
 
         let yaml_changed = !same_files(&files_in(&live_yaml)?.files, &part(&base, "agent.yaml"))?;
@@ -174,18 +185,19 @@ impl Save<'_> {
     ) {
         let kind = kind_of(path);
         let result = (|| {
-            if same_files(mine, base)? {
+            let half_done = mine.is_empty() && !self.finished;
+            if half_done || same_files(mine, base)? {
+                return Ok(());
+            }
+            // The agent would get a draft back in a chat of the owner's, and put it in place there.
+            let refused = self.outside && is_owner_only(path, mine);
+            let has_own_place = kind == "memory" || path.starts_with("deliverables/");
+            if refused && !has_own_place {
+                self.refused_from_outside(kind, path, mine);
                 return Ok(());
             }
             self.check_size(mine)?;
-            // The agent would get such a draft back in a chat of the owner's, and propose it there.
-            let no_draft = names_identity(path, mine) && self.in_outside_chat()?;
-            let outcome = if no_draft && path.starts_with("drafts/") {
-                Outcome::Refused(FROM_OUTSIDE)
-            } else {
-                decide(self, path, mine, base)?
-            };
-            match outcome {
+            match decide(self, path, mine, base)? {
                 Outcome::Unchanged => {}
                 // Most turns add to the log, so the chat does not repeat it each time.
                 Outcome::Done("saved") if path.starts_with("log/") => {}
@@ -196,9 +208,7 @@ impl Save<'_> {
                     reason: None,
                     draft: None,
                 }),
-                Outcome::Draft(_) if no_draft => {
-                    self.not_saved(kind, path, FROM_OUTSIDE.to_string(), None);
-                }
+                Outcome::Draft(_) if refused => self.refused_from_outside(kind, path, mine),
                 Outcome::Draft(reason) => {
                     let draft = self.draft(path, mine)?;
                     self.not_saved(kind, path, reason, Some(draft));
@@ -279,6 +289,16 @@ impl Save<'_> {
         });
     }
 
+    fn refused_from_outside(&mut self, kind: &str, path: &str, mine: &Files) {
+        let is_folder = !mine.is_empty() && !mine.contains_key("");
+        let whole = if is_folder {
+            " Nothing in this folder was saved."
+        } else {
+            ""
+        };
+        self.not_saved(kind, path, format!("{FROM_OUTSIDE}{whole}"), None);
+    }
+
     fn record_items(&mut self) {
         if self.items.is_empty() {
             return;
@@ -312,14 +332,31 @@ pub(super) fn kind_of(path: &str) -> &'static str {
     }
 }
 
-/// Whether a file of the unit, or a folder it is in, has the name of an identity file. A disk may
-/// ignore letter case.
-fn names_identity(unit: &str, files: &Files) -> bool {
-    files.keys().any(|rel| {
-        join(unit, rel).split('/').any(|name| {
-            name.eq_ignore_ascii_case("SOUL.md") || name.eq_ignore_ascii_case("agent.yaml")
-        })
-    })
+/// Whether the unit is an identity file or a skill, or a draft of one, going by its names. Only a
+/// chat of the owner's changes these. A disk may ignore letter case.
+fn is_owner_only(unit: &str, files: &Files) -> bool {
+    let is = |name: &str, other: &str| name.eq_ignore_ascii_case(other);
+    let owner_only = |path: &str| {
+        // `drafts/skills/…` and `drafts/2/skills/…` are drafts of `skills/…`.
+        let mut place = path
+            .split('/')
+            .skip_while(|part| *part == "drafts" || part.parse::<u32>().is_ok());
+        place.next().is_some_and(|folder| is(folder, "skills"))
+            || path
+                .split('/')
+                .any(|name| is(name, "SOUL.md") || is(name, "agent.yaml") || is(name, "SKILL.md"))
+    };
+    owner_only(unit) || files.keys().any(|rel| owner_only(&join(unit, rel)))
+}
+
+fn changes_owner_only(mine: &Files, base: &Files) -> Result<bool> {
+    for path in mine.keys() {
+        if is_owner_only(path, &Files::new()) && !same_files(&part(mine, path), &part(base, path))?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// What is saved as one thing: a skill folder, a draft, a deliverable, a note, a file, or another
