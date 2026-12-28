@@ -9,6 +9,7 @@ use std::time::Duration;
 use polvo::chat_folders::attachments;
 use polvo::proposals::{ProposeFileInput, ProposeIdentityRequest, create_identity_proposal};
 use polvo::runtime::acp::{AcpTurn, attach_run_tools, run_sandbox_turn};
+use polvo::runtime::crab::context::PreparedSpaceTurn;
 use polvo::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use polvo::runtime::handoff::maybe_handoff_prompt;
 use polvo::runtime::turn_output::TurnOutput;
@@ -18,6 +19,7 @@ use polvo::runtime::{
 };
 use polvo::sandbox::SandcrabInstall;
 use polvo::spaces::git::git_run;
+use polvo::spaces::schema::AgentYaml;
 use polvo::storage::{NewMessage, OutsideMessage};
 use polvo::types::{MessageRole, OutsideSource, RunError, RunId, RunOutcome, ThreadId};
 use polvo::vendor::ensure_gh;
@@ -296,6 +298,110 @@ async fn a_chat_from_outside_is_told_who_works_beside_it_and_not_on_what() {
     let theirs = told(&outside).await;
     assert!(theirs.contains("\n- ada in app\n"), "{theirs}");
     assert!(!theirs.contains("Acme"), "{theirs}");
+}
+
+#[tokio::test]
+async fn a_chat_from_outside_is_told_no_names_and_not_what_waits() {
+    let fx = Fixture::new(0);
+    let (outside, queued) = fx.outside_chat("Please review the release");
+    let turn = async |chat: &ThreadId| {
+        let turn = TurnRequest {
+            thread_id: chat.clone(),
+            ..request(&fx, "look")
+        };
+        fx.live_runtime().prepare_turn(&turn).await.unwrap()
+    };
+    let proposes_nothing = "starts no proposal";
+    let something_missing = "This chat is not told which.";
+    let before = turn(&outside).await.context;
+    assert!(!before.contains(something_missing), "{before}");
+
+    // A project without a folder, two that cannot be mounted, a skill and a credential.
+    let outer = add_project(&fx, "acme-outer").await;
+    let inner = outer.join("inner");
+    std::fs::create_dir(&inner).unwrap();
+    for (alias, folder) in [("acme-inner", &inner), ("acme-gone", &outer.join("gone"))] {
+        let folder = folder.to_string_lossy();
+        (fx.storage)
+            .upsert_project_binding(&fx.space_id, alias, alias, &folder, "folder")
+            .unwrap();
+    }
+    let yaml = fx.space_dir.join("agents/polvo/agent.yaml");
+    let mut settings: AgentYaml = serde_yaml::from_slice(&std::fs::read(&yaml).unwrap()).unwrap();
+    settings.projects = ["acme-gone", "acme-outer", "acme-inner"]
+        .map(String::from)
+        .into();
+    settings.credential_aliases = vec!["acme-key".to_string()];
+    settings.skills = vec!["acme-skill".to_string()];
+    std::fs::write(&yaml, serde_yaml::to_string(&settings).unwrap()).unwrap();
+    let draft = fx.space_dir.join("agents/polvo/drafts/acme-draft.md");
+    std::fs::create_dir_all(draft.parent().unwrap()).unwrap();
+    std::fs::write(draft, "Draft\n").unwrap();
+    let own = (fx.storage)
+        .enqueue_send(
+            &fx.space_id,
+            "owner",
+            &"own".into(),
+            &fx.thread_id,
+            "Hi",
+            "hash",
+        )
+        .unwrap();
+    for (chat, run) in [(&fx.thread_id, &own), (&outside, &queued)] {
+        let items = json!({ "agent_id": "polvo", "items": [{ "kind": "memory",
+            "action": "not_saved", "path": "memory/acme-note.md", "reason": "It is not text." }] });
+        let run = Some(&run.ack.run_id);
+        (fx.storage)
+            .record_simple_event(&fx.space_id, chat, run, "agent_files.synced", &items)
+            .unwrap();
+    }
+    create_identity_proposal(&ProposeIdentityRequest {
+        storage: &fx.storage,
+        space_id: &fx.space_id,
+        space_root: &fx.space_dir,
+        agent_id: &"polvo".into(),
+        thread_id: Some(&fx.thread_id),
+        run_id: None,
+        reason: "Say what it writes",
+        files: &[ProposeFileInput {
+            path: "SOUL.md".to_string(),
+            content: "# Polvo\nWrites reports.\n".to_string(),
+        }],
+    })
+    .unwrap();
+    let has_waiting = |turn: &PreparedSpaceTurn| {
+        let mut mounts = turn.env.sandbox.mounts.iter();
+        mounts.any(|m| m.guest_path == Path::new("/workspace/waiting"))
+    };
+
+    let own = turn(&fx.thread_id).await;
+    for text in [
+        "Project 'acme-gone'",
+        "Project 'acme-outer': it is inside the project",
+        "Skill 'acme-skill'",
+        "Service credential 'acme-key'",
+        "memory/acme-note.md",
+        "drafts/acme-draft.md",
+        "Your change to SOUL.md waits for the owner",
+    ] {
+        assert!(own.context.contains(text), "{text}: {}", own.context);
+    }
+    assert!(has_waiting(&own));
+    for text in [proposes_nothing, something_missing] {
+        assert!(!own.context.contains(text), "{}", own.context);
+    }
+
+    let theirs = turn(&outside).await;
+    let told = &theirs.context;
+    for text in ["acme", "waits for the owner", "/workspace/waiting"] {
+        assert!(!told.contains(text), "{text}: {told}");
+    }
+    assert!(!told.contains(&*fx.tmp.path().to_string_lossy()), "{told}");
+    assert!(!has_waiting(&theirs));
+    for text in [proposes_nothing, something_missing] {
+        assert!(told.contains(text), "{told}");
+    }
+    assert!(before.contains(proposes_nothing), "{before}");
 }
 
 #[tokio::test]

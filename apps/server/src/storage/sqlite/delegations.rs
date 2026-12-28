@@ -73,8 +73,9 @@ impl Storage {
 
     /// Whether a chat holds text from outside Polvo: a message, or a task that a workflow step
     /// gave in a run that an event started. Its agent then acts for nobody but itself: it gives
-    /// no task, starts no workflow, runs no action and creates no agent. A reply of the owner in
-    /// that chat changes nothing, since the text from outside is still there.
+    /// no task, starts no workflow, runs no action, creates no agent and proposes no change to
+    /// itself. A reply of the owner in that chat changes nothing, since the text from outside is
+    /// still there.
     pub fn is_outside_chat(&self, space_id: &SpaceId, thread_id: &ThreadId) -> Result<bool> {
         Ok(self.outside_service(space_id, thread_id)?.is_some())
     }

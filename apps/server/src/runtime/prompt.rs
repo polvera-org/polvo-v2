@@ -236,8 +236,13 @@ fn skill_description(skill_md: &str) -> Option<String> {
     (!description.is_empty()).then_some(description)
 }
 
-/// Tells the agent what its settings name but this turn does not have.
-pub fn append_missing(prompt: &mut String, missing: &[String]) {
+/// Tells the agent what its settings name but this turn does not have. A chat from outside is told
+/// that there is something, and no names.
+pub fn append_missing(prompt: &mut String, missing: &[String], outside: bool) {
+    if outside && !missing.is_empty() {
+        add(prompt, text!("missing-outside"), &[]);
+        return;
+    }
     add(prompt, text!("missing"), &[("missing", &list(missing))]);
 }
 
@@ -245,6 +250,11 @@ pub fn append_missing(prompt: &mut String, missing: &[String]) {
 /// their text here would go with every message until the owner decides.
 pub fn append_waiting(prompt: &mut String, files: &[String]) {
     add(prompt, text!("waiting"), &[("files", &files.join(", "))]);
+}
+
+/// For a chat with a message from outside, whose edit of an identity file is not kept.
+pub fn append_proposes_nothing(prompt: &mut String) {
+    add(prompt, text!("proposes-nothing"), &[]);
 }
 
 pub fn append_team(prompt: &mut String, team: &[AgentDetail]) {
