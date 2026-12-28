@@ -85,9 +85,10 @@ export function ChatPane({
   const isBusy = Boolean(activeRunId) || isSending
   // Who loses the result if the turn is stopped. A turn that stops already has nothing to lose.
   const waits = activeRun?.status === 'cancelling' ? undefined : activeRun?.task
-  // The turn that the owner is asked about stopping. When it ends, there is nothing to ask.
-  const [asking, setAsking] = useState<string>()
-  const asked = asking && asking === activeRunId ? waits : undefined
+  // The turn that the owner is asked about stopping, and whether what waits is sent then. When it
+  // ends, there is nothing to ask.
+  const [asking, setAsking] = useState<{ run: string; sends: boolean }>()
+  const asked = asking && asking.run === activeRunId ? waits : undefined
   const giver = space.threads.find((t) => t.id === asked?.from_thread_id)?.agent_id
 
   // Messages rise as they arrive. Those that were there when the chat opened are just there.
@@ -166,7 +167,13 @@ export function ChatPane({
     if (!waits || (!more && !state.queued.length)) return sendAllNow(written)
     // What is written waits with the rest, also if the answer is to keep waiting.
     if (more && !(await onSubmit())) return
-    setAsking(activeRunId)
+    setAsking({ run: activeRunId!, sends: true })
+  }
+
+  /** Stops the agent: where somebody else waits for its turn, the owner is asked first. */
+  function askToStop(run: string) {
+    if (!waits) return void cancel(run)
+    setAsking({ run, sends: false })
   }
 
   /**
@@ -330,7 +337,7 @@ export function ChatPane({
         activeRunStatus={activeRun?.status}
         isBusy={isBusy}
         isCancelling={isCancelling}
-        cancel={cancel}
+        stop={askToStop}
         onSubmit={onSubmit}
         onKeyDown={onKeyDown}
         input={input}
@@ -347,16 +354,18 @@ export function ChatPane({
           />
         }
       />
-      {asked && (
+      {asking && asked && (
         <StopTaskDialog
           agentName={agent.name}
           giverName={team.agents.find((a) => a.id === giver)?.name}
           workflowStep={asked.workflow_step}
+          sends={asking.sends}
           stop={() => {
             flushSync(() => setAsking(undefined))
-            // The button that asked goes with the queue: a keyboard goes on from the message box.
+            // The button that asked goes: a keyboard goes on from the message box.
             if (!matchMedia('(pointer: coarse)').matches) input.current?.focus()
-            void sendAllNow()
+            if (asking.sends) void sendAllNow()
+            else void cancel(asking.run)
           }}
           close={() => setAsking(undefined)}
         />

@@ -2,11 +2,12 @@ import { useEffect, useRef } from 'react'
 import { Sheet } from '../../shared/Preferences'
 import { Button } from '../../ui/Button'
 
-/** Asks before sending now stops a turn that somebody else waits for. */
+/** Asks before Stop or Send now stops a turn that somebody else waits for. */
 export function StopTaskDialog({
   agentName,
   giverName,
   workflowStep,
+  sends,
   stop,
   close,
 }: {
@@ -16,6 +17,8 @@ export function StopTaskDialog({
   giverName?: string
   /** The turn is a step of a workflow. */
   workflowStep: boolean
+  /** Send now asks: what waits is sent once the turn is stopped. */
+  sends: boolean
   stop: () => void
   close: () => void
 }) {
@@ -27,15 +30,19 @@ export function StopTaskDialog({
       <div className="stack">
         <p>
           {workflowStep
-            ? `${agentName} is working on a step of a workflow. Sending now stops it, and the step fails unless the workflow retries it.`
-            : `${agentName} is working on a task from ${giverName ?? 'another chat'}. Sending now stops it, and ${giverName ?? 'that chat'} will not get the result.`}
+            ? `${agentName} is working on a step of a workflow. ${
+                sends ? 'Sending now stops it, and the step fails' : 'Stopping it now fails the step,'
+              } unless the workflow retries it.`
+            : `${agentName} is working on a task from ${giverName ?? 'another chat'}. ${
+                sends ? 'Sending now stops it, and' : 'Stopping it now means'
+              } ${giverName ?? 'that chat'} will not get the result.`}
         </p>
         <footer className="pref-actions">
           <Button variant="quiet" ref={keep} onClick={close}>
-            Keep waiting
+            {sends ? 'Keep waiting' : 'Keep working'}
           </Button>
           <Button variant="danger" onClick={stop}>
-            Stop and send
+            {sends ? 'Stop and send' : 'Stop'}
           </Button>
         </footer>
       </div>

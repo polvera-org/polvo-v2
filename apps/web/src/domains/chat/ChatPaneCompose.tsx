@@ -31,7 +31,7 @@ export function ChatPaneCompose({
   activeRunStatus,
   isBusy,
   isCancelling,
-  cancel,
+  stop,
   onSubmit,
   onKeyDown,
   input,
@@ -54,7 +54,7 @@ export function ChatPaneCompose({
   activeRunStatus?: string
   isBusy: boolean
   isCancelling: boolean
-  cancel: (id: string) => Promise<boolean>
+  stop: (run: string) => void
   onSubmit: (event?: FormEvent) => void
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
   input: RefObject<HTMLTextAreaElement | null>
@@ -150,7 +150,7 @@ export function ChatPaneCompose({
               className="pv-stop"
               aria-label="Stop run"
               disabled={isCancelling || activeRunStatus === 'cancelling'}
-              onClick={() => void cancel(activeRunId)}
+              onClick={() => stop(activeRunId)}
             >
               <StopIcon size={14} weight="fill" />
               <span>{isCancelling || activeRunStatus === 'cancelling' ? 'Stopping…' : 'Stop'}</span>
