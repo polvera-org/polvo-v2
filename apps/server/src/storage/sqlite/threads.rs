@@ -8,8 +8,8 @@ use super::delegations::read_outside_service;
 use super::{STARTED_BY_A_TEAMMATE, Storage, known_agent_row, now_rfc3339};
 use crate::storage::StorageError;
 use crate::types::{
-    API_VERSION, AgentId, ExtensionId, FileSyncRecord, MessageRecord, OutsideSource, RunError,
-    RunId, RunRecord, SpaceId, ThreadId, ThreadInfo, ThreadSnapshot, ToolRecord,
+    API_VERSION, AgentId, ExtensionId, FileSyncRecord, GivenTask, MessageRecord, OutsideSource,
+    RunError, RunId, RunRecord, SpaceId, ThreadId, ThreadInfo, ThreadSnapshot, ToolRecord,
 };
 
 /// How many messages a chat loads at a time.
@@ -144,13 +144,28 @@ impl Storage {
             let mut stmt = conn.prepare(
                 "SELECT id, space_id, thread_id, agent_id, user_message_id, status, outcome,
                         error_code, error_message, input_tokens, output_tokens,
-                        created_at, started_at, finished_at
+                        created_at, started_at, finished_at,
+                        (SELECT from_thread_id FROM messages
+                         WHERE id = runs.user_message_id AND role = 'teammate'
+                           AND step_outcome IS NULL),
+                        parent_run_id IS NULL
                  FROM runs WHERE space_id = ?1 AND thread_id = ?2
                    AND (?3 IS NULL OR finished_at IS NULL OR finished_at >= ?3)
                    AND (?4 IS NULL OR created_at < ?4)
                  ORDER BY created_at ASC, rowid ASC",
             )?;
-            let rows = stmt.query_map(params![space_id, thread_id, since, until], run_from_row)?;
+            let rows = stmt.query_map(params![space_id, thread_id, since, until], |row| {
+                let from: Option<ThreadId> = row.get(14)?;
+                let workflow_step = row.get(15)?;
+                let task = from.map(|from_thread_id| GivenTask {
+                    from_thread_id,
+                    workflow_step,
+                });
+                Ok(RunRecord {
+                    task,
+                    ..run_from_row(row)?
+                })
+            })?;
             rows.collect::<std::result::Result<Vec<_>, _>>()?
         };
 
@@ -392,6 +407,7 @@ pub(super) fn run_from_row(row: &Row<'_>) -> rusqlite::Result<RunRecord> {
         created_at: row.get(11)?,
         started_at: row.get(12)?,
         finished_at: row.get(13)?,
+        task: None,
     })
 }
 

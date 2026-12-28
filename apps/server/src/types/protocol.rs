@@ -249,6 +249,17 @@ pub struct RunRecord {
     pub started_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<String>,
+    /// Set in a thread snapshot when another chat waits for what this turn says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<GivenTask>,
+}
+
+/// The task of a turn that another chat gave: stopping the turn takes its result from that chat.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GivenTask {
+    /// The chat that delegated it, or that started the workflow.
+    pub from_thread_id: ThreadId,
+    pub workflow_step: bool,
 }
 
 /// A picture that a tool call returned to the agent. `name` is the file that Polvo keeps for the chat.

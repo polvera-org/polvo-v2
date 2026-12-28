@@ -11,8 +11,11 @@ import type { Team } from './Delegations'
 import { splitAttachments, uploaded, withAttachments } from './attachmentLinks'
 import { isQueueHeld } from './isQueueHeld'
 import { QueuedMessages } from './QueuedMessages'
+import { StopTaskDialog } from './StopTaskDialog'
 import { useAttachments, type ComposerFile } from './useAttachments'
 import { useFollowEnd } from './useFollowEnd'
+import { useWorkflowRuns } from './useWorkflowRuns'
+import { whoWaits } from './whoWaits'
 import { Button } from '../../ui/Button'
 import { holdFocus } from '../../ui/holdFocus'
 import './chat.css'
@@ -82,6 +85,12 @@ export function ChatPane({
 
   const activeRun = activeRunId ? state.runs.find((r) => r.id === activeRunId) : undefined
   const isBusy = Boolean(activeRunId) || isSending
+  const workflowRuns = useWorkflowRuns(space.id, thread.id)
+  const waits = whoWaits(activeRun, workflowRuns, thread.id)
+  // The turn that the owner is asked about stopping. When it ends, there is nothing to ask.
+  const [asking, setAsking] = useState<string>()
+  const asked = asking && asking === activeRunId ? waits : undefined
+  const giver = space.threads.find((t) => t.id === asked?.from_thread_id)?.agent_id
 
   // Messages rise as they arrive. Those that were there when the chat opened are just there.
   useEffect(() => {
@@ -150,6 +159,19 @@ export function ChatPane({
   }
 
   /**
+   * Sends all that waits now, and what is written too with `written`. That stops the agent: where
+   * somebody else waits for its turn, the owner is asked first.
+   */
+  async function askToSendAllNow(written = false) {
+    const more = written && Boolean(state.draft.trim() || files.length)
+    // With nothing to send, the agent is not stopped.
+    if (!waits || (!more && !state.queued.length)) return sendAllNow(written)
+    // What is written waits with the rest, also if the answer is to keep waiting.
+    if (more && !(await onSubmit())) return
+    setAsking(activeRunId)
+  }
+
+  /**
    * Stops the agent if it works, and sends every queued message as one. With `written`, what is
    * in the composer joins them as the last.
    */
@@ -185,7 +207,7 @@ export function ChatPane({
     event?.preventDefault()
     const text = state.draft.trim()
     // A message is on its way: a second Enter would send or queue it again.
-    if (isSending || (!text && !files.length)) return
+    if (isSending || (!text && !files.length)) return false
     // Its sender wants to see their message, unless it only joins the queue. This is said before the server
     // answers: a reader who scrolls up meanwhile stays there.
     const failed = activeRunId ? end.look : end.expect()
@@ -193,11 +215,12 @@ export function ChatPane({
     if (!(await send(text, (body) => withFiles(body, files)))) {
       // Nothing was sent, so there is nothing new to see: the reader is wherever they are.
       failed()
-      return
+      return false
     }
     setDraft('')
     remove(files)
     input.current?.focus()
+    return true
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -207,7 +230,7 @@ export function ChatPane({
     event.preventDefault()
     // Cmd or Ctrl + Enter: what is written joins the queue, and the whole queue goes now.
     if ((event.metaKey || event.ctrlKey) && (isBusy || state.queued.length)) {
-      void sendAllNow(true)
+      void askToSendAllNow(true)
       return
     }
     void onSubmit()
@@ -269,6 +292,7 @@ export function ChatPane({
         activeRunId={activeRunId ?? null}
         unknown={unknown}
         team={team}
+        workflowRuns={workflowRuns}
         scroll={scroll}
         loadOlder={loadOlder}
         reload={retry}
@@ -320,12 +344,26 @@ export function ChatPane({
             agentName={agent.name}
             paused={paused}
             sending={sendingQueued}
-            sendAllNow={() => void sendAllNow()}
+            sendAllNow={() => void askToSendAllNow()}
             edit={(item) => void editQueued(item)}
             remove={(item) => void takeQueued(item.id)}
           />
         }
       />
+      {asked && (
+        <StopTaskDialog
+          agentName={agent.name}
+          giverName={team.agents.find((a) => a.id === giver)?.name}
+          workflowStep={asked.workflow_step}
+          stop={() => {
+            flushSync(() => setAsking(undefined))
+            // The button that asked goes with the queue: a keyboard goes on from the message box.
+            if (!matchMedia('(pointer: coarse)').matches) input.current?.focus()
+            void sendAllNow()
+          }}
+          close={() => setAsking(undefined)}
+        />
+      )}
     </section>
   )
 }

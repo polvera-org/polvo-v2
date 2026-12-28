@@ -11,7 +11,7 @@ use polvo::runtime::tools::{ScopedToolExtras, ScopedToolOutcome, execute_scoped_
 use polvo::runtime::{Runtime, RuntimeEvent, ScriptedRuntime, TurnRequest};
 use polvo::storage::Storage;
 use polvo::turns::Turns;
-use polvo::types::{MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId};
+use polvo::types::{GivenTask, MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId};
 use polvo::workflows::{self, TURN_HOOKS};
 use sandcrab_workflow::{Engine, RunFilter, SqliteStore, WorkflowStore};
 use serde_json::{Value, json};
@@ -470,6 +470,13 @@ async fn stop_ends_the_running_turn_and_a_retry_goes_on_to_the_end() {
         chat.unwrap().runs[0].status
     };
     wait_until(SOON, || state_of(&chat) == RunState::Running).await;
+    // The turn says that a step waits for it, and which chat started the workflow.
+    let turn = fx.storage.get_thread_snapshot(&fx.space_id, &chat).unwrap();
+    let given_by = GivenTask {
+        from_thread_id: fx.thread_id.clone(),
+        workflow_step: true,
+    };
+    assert_eq!(turn.runs[0].task, Some(given_by));
 
     let (status, body) = fx.post(&format!("{run_id}/cancel")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
