@@ -16,8 +16,8 @@ use crate::runtime::crab::environment::{
 use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::prompt::{
     WITHOUT_SPACE, append_arms, append_computer, append_missing, append_others, append_own_files,
-    append_owner, append_projects, append_tasks, append_team, append_text, append_waiting,
-    append_wiki_launch_map, compose_space_system_prompt, context_block,
+    append_owner, append_projects, append_proposes_nothing, append_tasks, append_team, append_text,
+    append_waiting, append_wiki_launch_map, compose_space_system_prompt, context_block,
 };
 use crate::runtime::tools::{is_outside_chat, tool_definitions};
 use crate::runtime::workbench_tools::ssh_port;
@@ -151,8 +151,8 @@ async fn prepare_space(
     let others = others_at_work(svc, req, &snap, &bindings, outside);
     append_projects(&mut out.system_prompt, &snap.projects);
     append_others(&mut out.context, &others);
-    append_missing(&mut out.context, &snap.missing_bindings);
-    stage_self_working_copy(&mut out, svc, req, &root).await;
+    append_missing(&mut out.context, &snap.missing_bindings, outside);
+    stage_self_working_copy(&mut out, svc, req, &root, outside).await;
 
     add_accounts(
         &mut out.env,
@@ -311,6 +311,7 @@ async fn stage_self_working_copy(
     svc: &CrabRuntimeServices,
     req: &TurnRequest,
     root: &std::path::Path,
+    outside: bool,
 ) {
     let (workcopies_dir, root, turn) =
         (svc.workcopies_dir.clone(), root.to_path_buf(), req.clone());
@@ -331,11 +332,16 @@ async fn stage_self_working_copy(
             out.env
                 .sandbox
                 .mount(copy.self_dir(), "/workspace/self", MountMode::ReadWrite);
+            append_own_files(&mut out.system_prompt, &copy.agent_id, &copy.self_dir());
+            if outside {
+                append_proposes_nothing(&mut out.context);
+                out.working_copy = Some(copy);
+                return;
+            }
             let unsaved = unsaved_files_prompt(&svc.storage, &copy).unwrap_or_else(|err| {
                 warn!(run_id = %req.run_id, error = %err, "the agent is not told about unsaved files");
                 None
             });
-            append_own_files(&mut out.system_prompt, &copy.agent_id, &copy.self_dir());
             append_text(&mut out.context, unsaved.as_deref().unwrap_or_default());
             match stage_waiting_files(&svc.storage, &copy) {
                 Ok(waiting) if waiting.is_empty() => {}

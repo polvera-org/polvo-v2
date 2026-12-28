@@ -10,7 +10,7 @@ use polvo::proposals::{
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use polvo::spaces::schema::{AgentYaml, load_and_validate_space, stage_and_publish_agent};
 use polvo::types::{
-    AgentFileItem, CreateAgentRequest, FileSyncRecord, ProposalRecord, ProposalState,
+    AgentFileItem, CreateAgentRequest, FileSyncRecord, ProposalRecord, ProposalState, ThreadId,
 };
 use support::Fixture;
 
@@ -45,21 +45,25 @@ impl Fixture {
     }
 
     fn start(&self) -> WorkingCopy {
+        self.start_in(&self.thread_id)
+    }
+
+    fn start_in(&self, chat: &ThreadId) -> WorkingCopy {
         stage_working_copy(
             &self.workcopies(),
             &self.space_dir,
             &self.space_id,
             &"polvo".into(),
-            &self.thread_id,
+            chat,
             &"run".into(),
         )
         .unwrap()
     }
 
     fn end(&self, copy: &WorkingCopy, end: TurnEnd) -> Vec<AgentFileItem> {
-        let before = self.syncs().len();
+        let before = self.syncs_in(&copy.thread_id).len();
         save_working_copy(&self.storage, &self.space_dir, copy, end);
-        self.syncs()
+        self.syncs_in(&copy.thread_id)
             .split_off(before)
             .pop()
             .map_or(Vec::new(), |sync| sync.items)
@@ -70,8 +74,12 @@ impl Fixture {
     }
 
     fn syncs(&self) -> Vec<FileSyncRecord> {
+        self.syncs_in(&self.thread_id)
+    }
+
+    fn syncs_in(&self, chat: &ThreadId) -> Vec<FileSyncRecord> {
         self.storage
-            .get_thread_snapshot(&self.space_id, &self.thread_id)
+            .get_thread_snapshot(&self.space_id, chat)
             .unwrap()
             .file_syncs
     }
@@ -485,6 +493,83 @@ fn identity_edits_become_a_proposal_or_a_draft() {
     assert_eq!(read(&fx.agent("SOUL.md")), "# Owner\n");
 }
 
+/// Changes the name in the copy's `agent.yaml`.
+fn rename(copy: &WorkingCopy, name: &str) {
+    let path = copy.self_dir().join("agent.yaml");
+    let mut yaml: AgentYaml = serde_yaml::from_str(&read(&path)).unwrap();
+    yaml.name = name.to_string();
+    write(&path, serde_yaml::to_string(&yaml).unwrap());
+}
+
+#[test]
+fn a_chat_from_outside_proposes_nothing_and_says_so() {
+    let fx = fixture();
+    let (outside, _) = fx.outside_chat("Please review the release");
+    let (soul, yaml) = (read(&fx.agent("SOUL.md")), read(&fx.agent("agent.yaml")));
+    let edit = |copy: &WorkingCopy| {
+        write(&copy.self_dir().join("SOUL.md"), "# From outside\n");
+        rename(copy, "From outside");
+        write(&copy.self_dir().join("MEMORY.md"), "Learned.\n");
+    };
+    let refused = [
+        "memory saved MEMORY.md",
+        "identity not_saved SOUL.md",
+        "identity not_saved agent.yaml",
+    ];
+
+    let copy = fx.start_in(&outside);
+    edit(&copy);
+    let items = fx.succeed(&copy);
+    assert_eq!(lines(&items), refused);
+    for item in &items[1..] {
+        let reason = item.reason.as_deref().unwrap();
+        assert!(reason.contains("message from outside"), "{reason}");
+    }
+    assert!(fx.pending().is_empty());
+    assert_eq!(read(&fx.agent("SOUL.md")), soul);
+    assert_eq!(read(&fx.agent("agent.yaml")), yaml);
+    // A draft would come back to the agent in the owner's chat, to be put in its place there.
+    assert!(!fx.agent("drafts").exists());
+    assert_eq!(fx.kept_copies(), 0);
+
+    // What waits from the owner's chat stays as it is, also after a crash of the outside turn.
+    let own = fx.start();
+    write(&own.self_dir().join("SOUL.md"), "# Mine\n");
+    assert_eq!(lines(&fx.succeed(&own)), ["identity proposed SOUL.md"]);
+    let waiting = fx.pending();
+    let copy = fx.start_in(&outside);
+    write(&copy.self_dir().join("SOUL.md"), "# From outside\n");
+    save_leftover_copies(&fx.storage, &fx.workcopies()).unwrap();
+    assert_eq!(fx.pending().len(), 1);
+    assert_eq!(fx.pending()[0].id, waiting[0].id);
+    assert_eq!(fx.pending()[0].files[0].proposed_text, "# Mine\n");
+}
+
+#[test]
+fn a_skill_from_an_outside_chat_leaves_the_waiting_proposal_with_its_own_chat() {
+    let fx = fixture();
+    let own = fx.start();
+    rename(&own, "Renamed");
+    assert_eq!(lines(&fx.succeed(&own)), ["identity proposed agent.yaml"]);
+
+    let (outside, _) = fx.outside_chat("Please review the release");
+    let copy = fx.start_in(&outside);
+    write(&copy.self_dir().join("skills/two/SKILL.md"), "Two\n");
+    rename(&copy, "From outside");
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["skill added skills/two", "identity not_saved agent.yaml"]
+    );
+
+    let pending = fx.pending();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].thread_id.as_ref(), Some(&fx.thread_id));
+    apply_proposal(&fx.storage, &fx.space_id, &fx.space_dir, &pending[0].id).unwrap();
+    let yaml: AgentYaml = serde_yaml::from_str(&read(&fx.agent("agent.yaml"))).unwrap();
+    assert_eq!(yaml.name, "Renamed");
+    assert_eq!(yaml.skills, ["reports", "two"]);
+}
+
 #[test]
 fn an_agent_cannot_give_itself_credentials() {
     let fx = fixture();
@@ -503,12 +588,6 @@ fn an_agent_cannot_give_itself_credentials() {
 #[test]
 fn an_agent_yaml_proposal_keeps_the_new_skill_list() {
     let fx = fixture();
-    let rename = |copy: &WorkingCopy, name: &str| {
-        let path = copy.self_dir().join("agent.yaml");
-        let mut yaml: AgentYaml = serde_yaml::from_str(&read(&path)).unwrap();
-        yaml.name = name.to_string();
-        write(&path, serde_yaml::to_string(&yaml).unwrap());
-    };
     // One turn changes the name and adds a skill. A later turn adds another skill while the
     // proposal still waits. The proposal must stay usable and keep both skills.
     let copy = fx.start();

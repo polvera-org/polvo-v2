@@ -13,7 +13,7 @@ use super::save_files::{Outcome, Save, kind_of};
 use super::workcopy::{Files, files_in, same_files};
 use crate::spaces::schema::{AgentYaml, atomic_write, sha256_hex, slugify_id};
 use crate::spaces::snapshot::skill_folder_name;
-use crate::types::ProposalState;
+use crate::types::{ProposalRecord, ProposalState};
 
 const CHANGED_MEANWHILE: &str = "It was changed elsewhere while the agent worked.";
 
@@ -154,6 +154,12 @@ impl Save<'_> {
                 Outcome::Unchanged
             });
         };
+        if self.in_outside_chat()? {
+            // No draft: the agent would get it back in a chat of the owner's, and propose it there.
+            return Ok(Outcome::Refused(
+                "A chat with a message from outside cannot change it. Ask for the change in a chat of your own.",
+            ));
+        }
         let live_path = self.live_path(&self.agent_path(path))?;
         let changed = if path == "agent.yaml" {
             yaml_changed
@@ -177,20 +183,38 @@ impl Save<'_> {
             }
             text = serde_yaml::to_string(&yaml)?;
         }
-        Ok(match self.propose(path, text, "Edited by the agent") {
-            Ok(()) => Outcome::Done("proposed"),
-            Err(err) => Outcome::Draft(err.to_string()),
-        })
+        Ok(
+            match self.propose(path, text, "Edited by the agent", None) {
+                Ok(()) => Outcome::Done("proposed"),
+                Err(err) => Outcome::Draft(err.to_string()),
+            },
+        )
     }
 
-    fn propose(&mut self, path: &str, content: String, reason: &str) -> Result<()> {
+    fn in_outside_chat(&self) -> Result<bool> {
+        self.storage
+            .is_outside_chat(&self.copy.space_id, &self.copy.thread_id)
+    }
+
+    /// The new proposal belongs to this turn, or to the one that made `carried_on`.
+    fn propose(
+        &mut self,
+        path: &str,
+        content: String,
+        reason: &str,
+        carried_on: Option<&ProposalRecord>,
+    ) -> Result<()> {
+        let (thread_id, run_id) = match carried_on {
+            Some(old) => (old.thread_id.as_ref(), old.run_id.as_ref()),
+            None => (Some(&self.copy.thread_id), Some(&self.copy.run_id)),
+        };
         let (proposal, created) = create_identity_proposal(&ProposeIdentityRequest {
             storage: self.storage,
             space_id: &self.copy.space_id,
             space_root: self.space_root,
             agent_id: &self.copy.agent_id,
-            thread_id: Some(&self.copy.thread_id),
-            run_id: Some(&self.copy.run_id),
+            thread_id,
+            run_id,
             reason,
             files: &[ProposeFileInput {
                 path: path.to_string(),
@@ -205,7 +229,8 @@ impl Save<'_> {
     }
 
     /// Write the agent's own skill changes to `agent.yaml`, and to the pending proposal for that
-    /// file, which could not be applied any more otherwise.
+    /// file, which could not be applied any more otherwise. A chat with a message from outside
+    /// proposes nothing, so there the proposal stays with the turn that made it.
     pub(super) fn assign_skills(&mut self) -> Result<()> {
         if self.added_skills.is_empty() && self.removed_skills.is_empty() {
             return Ok(());
@@ -222,13 +247,15 @@ impl Save<'_> {
             self.storage
                 .list_proposals(&self.copy.space_id, Some(ProposalState::Pending), None)?;
         let before = sha256_hex(&before);
+        let outside = self.in_outside_chat()?;
         for proposal in pending {
             for file in &proposal.files {
                 if file.path == target && file.base_revision == before {
                     let mut yaml: AgentYaml = serde_yaml::from_str(&file.proposed_text)?;
                     self.change_skills(&mut yaml);
                     let text = serde_yaml::to_string(&yaml)?;
-                    self.propose("agent.yaml", text, &proposal.reason)?;
+                    let carried_on = outside.then_some(&proposal);
+                    self.propose("agent.yaml", text, &proposal.reason, carried_on)?;
                 }
             }
         }

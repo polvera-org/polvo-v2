@@ -223,7 +223,7 @@ A workflow that changed or cannot run holds the later events of its conversation
 
 **What an outside chat can and cannot do.** The run belongs to the chat of the conversation: a step with `chat: origin` runs its turn there ([A run that an event starts](workflows/README.md#a-run-that-an-event-starts)). The event's text is a message with the role `outside`, with the service and the sender, also when the sender is on the allowlist.
 
-- **It cannot** call `delegate_task`, `run_workflow`, `run_action`, `create_agent`, `open_workbench` or `remove_workbench`, also after the owner replies in it. The agent is not told of these tools, and a call is refused ([`runtime/tools.rs`](../apps/server/src/runtime/tools.rs), `in_outside_chats`). Its sandbox has no way to a workbench either.
+- **It cannot** call `delegate_task`, `run_workflow`, `run_action`, `create_agent`, `open_workbench` or `remove_workbench`, also after the owner replies in it. The agent is not told of these tools, and a call is refused ([`runtime/tools.rs`](../apps/server/src/runtime/tools.rs), `in_outside_chats`). Its sandbox has no way to a workbench either. It also cannot propose a change to its `SOUL.md` or `agent.yaml` ([Turns that overlap](how-it-works.md#turns-that-overlap)).
 - **So the answer to the service is never the agent's call.** It is an `action` step of the workflow that the owner approved, as in [`answer-in-slack.yaml`](../extensions/slack/workflows/answer-in-slack.yaml).
 - **It can** do all else that its agent can: use its sandbox, its projects, the wiki and its memory. An agent that strangers can write to belongs in a space of its own.
 - **The end of the run is silent:** no message and no turn. When it fails, the service hears nothing, and the reason is in Polvo.
