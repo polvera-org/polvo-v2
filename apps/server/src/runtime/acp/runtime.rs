@@ -335,8 +335,8 @@ pub async fn attach_run_tools(
     let handle = bridge.mint(req, space_root, cancel.clone()).await;
     Some(serde_json::json!([{
         "name": "polvo",
-        "command": "python3",
-        "args": [dir.join(MCP_SCRIPT)],
+        "command": "/usr/bin/python3",
+        "args": ["-I", dir.join(MCP_SCRIPT)],
         "env": [
             { "name": "POLVO_TOOLS_URL", "value": format!("http://127.0.0.1:{}", bridge.port()) },
             { "name": "POLVO_TOOLS_HANDLE", "value": handle }

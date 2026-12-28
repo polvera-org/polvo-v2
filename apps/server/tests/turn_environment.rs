@@ -468,6 +468,25 @@ async fn projects_have_their_real_paths_and_the_prompt_says_who_else_works_there
 }
 
 #[tokio::test]
+async fn the_tools_of_polvo_start_with_the_python_of_the_image() {
+    let fx = Fixture::new(0);
+    let mut services = fx.services.clone();
+    services.tools_bridge = Some(ToolsBridge::start(&services).await.unwrap());
+    let req = request(&fx, "one");
+    let mut turn = fx.live_runtime().prepare_turn(&req).await.unwrap();
+    let (_stop, stopped) = tokio::sync::watch::channel(false);
+
+    let servers = attach_run_tools(Some(&services), &req, &mut turn, &stopped).await;
+
+    let server = &servers.unwrap()[0];
+    assert_eq!(server["command"], "/usr/bin/python3");
+    assert_eq!(
+        server["args"],
+        json!(["-I", "/opt/polvo-tools/polvo_mcp.py"])
+    );
+}
+
+#[tokio::test]
 async fn without_network_a_coding_agent_fails_at_once_and_says_what_to_do() {
     let fx = Fixture::new(0);
     send(
@@ -820,11 +839,10 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
             variable["value"].as_str().unwrap()
         );
     }
-    command += &format!(
-        " {} {}",
-        server["command"].as_str().unwrap(),
-        server["args"][0].as_str().unwrap()
-    );
+    command += &format!(" {}", server["command"].as_str().unwrap());
+    for argument in server["args"].as_array().unwrap() {
+        command += &format!(" {}", argument.as_str().unwrap());
+    }
     let answers = bash(&sandbox, &command).await;
     let listed: Value = serde_json::from_str(answers.lines().nth(1).unwrap()).unwrap();
     let names: Vec<_> = listed["result"]["tools"]

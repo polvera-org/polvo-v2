@@ -582,8 +582,8 @@ async fn the_mcp_proxy_runs_calls_side_by_side_and_gives_up_before_a_harness_doe
 
 /// What the proxy answers to `asked`, in the order of its answers.
 async fn asked_of_the_proxy(turn: &Turn, asked: Vec<Value>) -> Vec<Value> {
-    let mut proxy = Command::new("python3");
-    proxy.arg(concat!(
+    let mut proxy = Command::new("/usr/bin/python3");
+    proxy.arg("-I").arg(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/runtime/acp/polvo_mcp.py"
     ));
