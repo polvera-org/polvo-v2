@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   package:
-    name: ${{ matrix.name }}
+    name: package ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
