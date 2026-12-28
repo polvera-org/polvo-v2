@@ -253,7 +253,7 @@ Then Settings → Arms on the hub should show **Ready for workbenches** in the a
 It does not cover these, and `open_workbench` or `ssh` then fails:
 
 - **Docker stopped later, on a Linux arm.** The row still says ready until the arm starts again. Start Docker.
-- **The image is too old.** One built with Sandcrab 0.5.4 or older has no SSH server. On an arm set up before 0.5.5, run the `install.sh` line and then the `build.sh` line of your setup above again, then start the arm again: the old release builds the old image.
+- **The image is too old.** One built with Sandcrab 0.5.4 or older has no SSH server. The row says ready all the same, and `open_workbench` says that the image is too old and leaves no workbench behind. On an arm set up before 0.5.5, run the `install.sh` line and then the `build.sh` line of your setup above again, then start the arm again: the old release builds the old image.
 - **The image has no disk yet, on a Mac.** Step 3 makes it. After a new build of the image or an update of Sandcrab, the next workbench makes a new one. Docker must run for that, and its `docker` command must be in a folder of [the service's `PATH`](#the-arms-service): `command -v docker` in Terminal shows where it is.
 
 #### What a workbench reaches

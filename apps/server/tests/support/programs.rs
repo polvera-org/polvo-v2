@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -19,6 +19,7 @@ use tokio::process::Command;
 
 /// The folder of a workbench that holds its keys.
 const KEYS: &str = "/home/sandcrab/.polvo";
+const SSHD: &str = "/usr/sbin/sshd";
 /// Instead of `sshd`: it says which sandbox it is in, and then repeats what it hears.
 const ECHO: &str = r#"echo "in $0"; exec cat"#;
 
@@ -28,6 +29,8 @@ pub struct Programs {
     root: PathBuf,
     /// The real one, for a test that has it.
     pub sshd: Arc<Mutex<Option<PathBuf>>>,
+    /// Whether the image has no SSH server.
+    pub old_image: Arc<AtomicBool>,
     /// What each `sshd` was started with.
     pub started: Arc<Mutex<Vec<Value>>>,
     pub running: Arc<AtomicUsize>,
@@ -39,6 +42,7 @@ impl Programs {
             sandboxes,
             root: root.to_path_buf(),
             sshd: Arc::default(),
+            old_image: Arc::default(),
             started: Arc::default(),
             running: Arc::default(),
         }
@@ -57,6 +61,12 @@ impl Programs {
         let keys = self.keys(&sandbox).display().to_string();
         let argv: Vec<String> = serde_json::from_value(request["params"]["argv"].clone()).unwrap();
         let mut argv: Vec<String> = argv.iter().map(|arg| arg.replace(KEYS, &keys)).collect();
+        // This computer may have no `sshd`, so a script that looks for one finds what the test says.
+        let old_image = self.old_image.load(Ordering::SeqCst);
+        let looked_for = if old_image { "/none/sshd" } else { "/bin/sh" };
+        for arg in &mut argv[1..] {
+            *arg = arg.replace(SSHD, looked_for);
+        }
         if argv[0].ends_with("sshd") {
             self.started.lock().unwrap().push(request["params"].clone());
             match self.sshd.lock().unwrap().as_ref() {

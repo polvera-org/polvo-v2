@@ -50,13 +50,15 @@ const IMAGE_VARIABLES: [(&str, &str); 14] = [
     ("AGENT_BROWSER_SOCKET_DIR", "/tmp/agent-browser"),
     ("UV_LINK_MODE", "copy"),
 ];
-/// Takes the key that may log in from its input, and prints the public host key. It keeps the host
-/// key that is there, so a second open changes nothing for who is connected.
+/// Takes the key that may log in from its input, and prints the public host key, or `NO_SSHD`. It
+/// keeps the host key that is there, so a second open changes nothing for who is connected.
 const SET_UP: &str = r#"set -e; umask 077; d=/home/sandcrab/.polvo; mkdir -p "$d"; chmod 700 "$d"
 cat > "$d/new"; mv "$d/new" "$d/authorized_keys"
+[ -x /usr/sbin/sshd ] || { echo no sshd; exit; }
 ssh-keygen -y -f "$d/host_key" 2>/dev/null </dev/null || {
   rm -f "$d/host_key"; ssh-keygen -q -t ed25519 -N '' -f "$d/host_key"; ssh-keygen -y -f "$d/host_key"
 }"#;
+const NO_SSHD: &str = "no sshd\n";
 /// The key is the only way in, and nothing is forwarded, the client's agent included. The home of
 /// the image is writable by everyone, which `StrictModes` would refuse; the folder in it is not.
 const SSHD: [&str; 23] = [
@@ -90,8 +92,14 @@ type Running = (ProcessStdin, ProcessOutput);
 
 impl ConnectedArms {
     /// Lets the agents of the space into a workbench: its key goes in, its host key comes back.
-    /// It repairs whatever of that is missing on either side.
-    pub(super) async fn let_in(&self, id: &WorkbenchId, sandbox: &str, home: &Path) -> Result<()> {
+    /// It repairs whatever of that is missing on either side. False when the workbench has no SSH
+    /// server: its image is too old.
+    pub(super) async fn let_in(
+        &self,
+        id: &WorkbenchId,
+        sandbox: &str,
+        home: &Path,
+    ) -> Result<bool> {
         let (folder, host) = (SshFolder::open(home)?, id.host());
         let key = folder.key(&host)?;
         let program = ["/bin/sh", "-c", SET_UP].map(String::from).to_vec();
@@ -104,7 +112,11 @@ impl ConnectedArms {
         let said = timeout(CALL_WAIT, setting_up)
             .await
             .context("the workbench did not answer")??;
-        folder.trust(&host, &host_key(&said)?)
+        if said == NO_SSHD {
+            return Ok(false);
+        }
+        folder.trust(&host, &host_key(&said)?)?;
+        Ok(true)
     }
 
     /// Carries one connection of `ssh` to a workbench of this space, until either side ends it.
