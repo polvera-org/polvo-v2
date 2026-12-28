@@ -1606,3 +1606,25 @@ async fn a_workflow_that_starts_just_after_its_chat_was_deleted_starts_no_turn()
     assert_eq!(fx.turns_at_work(), 0);
     assert_eq!(fx.storage.list_threads(&fx.space_id).unwrap().len(), chats);
 }
+
+#[tokio::test]
+async fn a_stop_ends_the_turn_of_a_teammate_also_when_the_chat_is_gone() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    let steps = json!([step("build", "ada", "Build it.", &[])]);
+    let run_id = fx.run_workflow("solo", steps, Value::Null);
+    fx.chat_of(0).await;
+    assert_eq!(fx.turns_at_work(), 1);
+    // As a delete just after the stop was saved, and before the stop looks for the turn.
+    let database = fx.services.data_dir.join("polvo.sqlite3");
+    let conn = rusqlite::Connection::open(database).unwrap();
+    conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+    let gone = conn.execute("DELETE FROM threads WHERE id = ?1", [&fx.thread_id]);
+    assert_eq!(gone.unwrap(), 1);
+
+    let engine = fx.turns.workflows().unwrap();
+    let id = sandcrab_workflow::RunId::new(run_id);
+    engine.cancel(&id).await.unwrap();
+    assert_eq!(fx.turns_at_work(), 0);
+}
