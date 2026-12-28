@@ -155,6 +155,42 @@ test("Stop asks before it stops a teammate's task", async ({ page }) => {
   }
 })
 
+test('after a stop that fails, the agent is at work as before and Stop works again', async ({ page }) => {
+  test.setTimeout(90_000)
+  const polvo = await startPolvo(4274, 4000)
+  try {
+    const { main } = await team(page, polvo, 'Ada')
+    await main.getByRole('textbox', { name: 'Message Polvo' }).fill('delegate to ada: Build the sign-in page')
+    await main.getByRole('button', { name: 'Send message' }).click()
+    const card = main.getByLabel('Delegated work')
+    await card.getByRole('button', { name: 'Open chat' }).click({ timeout: 20_000 })
+    const { chat, composer, queue, stop, dialog } = partsOf(page, 'Ada')
+    await composer.fill('Are you there?')
+    await composer.press('Enter')
+    await page.route('**/commands', (route) =>
+      route.request().postDataJSON().command === 'cancel' ? route.abort() : route.continue(),
+    )
+    const confirm = dialog.getByRole('button', { name: 'Stop', exact: true })
+
+    await stop.click()
+    await confirm.click()
+    await expect(chat.getByRole('alert')).toBeVisible()
+    await expect(stop).toBeEnabled()
+    await expect(stop).toHaveText('Stop')
+    await queue.getByRole('button', { name: 'Send queued message now' }).click()
+    await expect(dialog.getByRole('heading', { name: 'Stop this task?' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await shots(page, 'stop-failed')
+
+    await page.unroute('**/commands')
+    await stop.click()
+    await confirm.click()
+    await expect(card.locator('.pv-delegation-step')).toHaveAttribute('data-state', 'Failed')
+  } finally {
+    await polvo.stop()
+  }
+})
+
 for (const [button, port] of [['Send queued message now', 4267], ['Stop run', 4273]] as const) {
   test(`the question of "${button}" goes when the task ends by itself, and the queue is sent`, async ({ page }) => {
     test.setTimeout(90_000)

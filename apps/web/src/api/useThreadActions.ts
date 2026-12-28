@@ -101,12 +101,13 @@ export function useThreadActions({
       if (!targetRunId) return false
 
       setIsCancelling(true)
-      dispatch({ type: 'run.cancelling', runId: targetRunId })
       dispatch({ type: 'error.set', error: null })
       const requestId = generateRequestId()
 
       try {
         await cancelRun(spaceId, targetRunId, requestId)
+        // Only now: a request that fails leaves the run as it was, and Stop with it.
+        dispatch({ type: 'run.cancelling', runId: targetRunId })
         return true
       } catch (err) {
         dispatch({ type: 'error.set', error: mapUnknownError(err) })
