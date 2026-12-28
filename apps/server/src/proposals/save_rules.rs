@@ -16,6 +16,7 @@ use crate::spaces::snapshot::skill_folder_name;
 use crate::types::{ProposalRecord, ProposalState};
 
 const CHANGED_MEANWHILE: &str = "It was changed elsewhere while the agent worked.";
+pub(super) const FROM_OUTSIDE: &str = "A chat with a message from outside cannot change SOUL.md or agent.yaml, or leave a draft of them. Ask for the change in a chat of your own.";
 
 /// Removes the file and the folders this leaves empty, up to `root`.
 fn remove_with_empty_folders(file: &Path, root: &Path) -> Result<()> {
@@ -154,12 +155,6 @@ impl Save<'_> {
                 Outcome::Unchanged
             });
         };
-        if self.in_outside_chat()? {
-            // No draft: the agent would get it back in a chat of the owner's, and propose it there.
-            return Ok(Outcome::Refused(
-                "A chat with a message from outside cannot change it. Ask for the change in a chat of your own.",
-            ));
-        }
         let live_path = self.live_path(&self.agent_path(path))?;
         let changed = if path == "agent.yaml" {
             yaml_changed
@@ -183,6 +178,9 @@ impl Save<'_> {
             }
             text = serde_yaml::to_string(&yaml)?;
         }
+        if self.in_outside_chat()? {
+            return Ok(Outcome::Refused(FROM_OUTSIDE));
+        }
         Ok(
             match self.propose(path, text, "Edited by the agent", None) {
                 Ok(()) => Outcome::Done("proposed"),
@@ -191,9 +189,11 @@ impl Save<'_> {
         )
     }
 
-    fn in_outside_chat(&self) -> Result<bool> {
-        self.storage
-            .is_outside_chat(&self.copy.space_id, &self.copy.thread_id)
+    /// A deleted chat counts as one: nobody can tell any more what was in it.
+    pub(super) fn in_outside_chat(&self) -> Result<bool> {
+        let chat = &self.copy.thread_id;
+        Ok(self.storage.space_of_thread(chat)?.is_none()
+            || self.storage.is_outside_chat(&self.copy.space_id, chat)?)
     }
 
     /// The new proposal belongs to this turn, or to the one that made `carried_on`.

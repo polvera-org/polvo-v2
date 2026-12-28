@@ -10,7 +10,8 @@ use polvo::proposals::{
 use polvo::runtime::{Runtime, RuntimeEvent, TurnRequest};
 use polvo::spaces::schema::{AgentYaml, load_and_validate_space, stage_and_publish_agent};
 use polvo::types::{
-    AgentFileItem, CreateAgentRequest, FileSyncRecord, ProposalRecord, ProposalState, ThreadId,
+    AgentFileItem, CreateAgentRequest, FileSyncRecord, ProposalRecord, ProposalState, RunOutcome,
+    ThreadId,
 };
 use support::Fixture;
 
@@ -568,6 +569,98 @@ fn a_skill_from_an_outside_chat_leaves_the_waiting_proposal_with_its_own_chat() 
     let yaml: AgentYaml = serde_yaml::from_str(&read(&fx.agent("agent.yaml"))).unwrap();
     assert_eq!(yaml.name, "Renamed");
     assert_eq!(yaml.skills, ["reports", "two"]);
+}
+
+#[test]
+fn a_chat_from_outside_leaves_no_draft_of_the_identity() {
+    let fx = fixture();
+    write(&fx.agent("drafts/2/SOUL.md"), "# Mine\n");
+    let (outside, _) = fx.outside_chat("Please review the release");
+    let edit = |copy: &WorkingCopy| {
+        for path in [
+            "drafts/SOUL.md",
+            "drafts/2/SOUL.md",
+            "drafts/new/agent.yaml",
+            "drafts/plan.md",
+            "soul.md",
+            "copy/SOUL.md",
+            "skills/me/SOUL.md",
+        ] {
+            write(&copy.self_dir().join(path), "From outside\n");
+        }
+    };
+
+    let copy = fx.start_in(&outside);
+    edit(&copy);
+    let items = fx.succeed(&copy);
+    let mut saved = lines(&items);
+    saved.sort();
+    assert_eq!(
+        saved,
+        [
+            "other not_saved copy",
+            "other not_saved drafts/2/SOUL.md",
+            "other not_saved drafts/SOUL.md",
+            "other not_saved drafts/new/agent.yaml",
+            "other not_saved soul.md",
+            "other saved drafts/plan.md",
+            "skill not_saved skills/me",
+        ]
+    );
+    for item in items.iter().filter(|item| item.action == "not_saved") {
+        let reason = item.reason.as_deref().unwrap();
+        assert!(reason.contains("message from outside"), "{reason}");
+    }
+    assert_eq!(read(&fx.agent("drafts/2/SOUL.md")), "# Mine\n");
+
+    // The next chat of the owner gets the drafts that were there, and the harmless one.
+    let own = fx.start();
+    let mut drafts: Vec<_> = std::fs::read_dir(own.self_dir().join("drafts"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    drafts.sort();
+    assert_eq!(drafts, ["2", "plan.md"]);
+
+    // In a chat of the owner's, a draft of the identity is a draft like any other.
+    write(&own.self_dir().join("drafts/SOUL.md"), "# Mine too\n");
+    assert_eq!(lines(&fx.succeed(&own)), ["other saved drafts/SOUL.md"]);
+}
+
+#[test]
+fn a_deleted_chat_proposes_nothing() {
+    let fx = fixture();
+    let (outside, queued) = fx.outside_chat("Please review the release");
+    let copy = fx.start_in(&outside);
+    write(&copy.self_dir().join("SOUL.md"), "# From outside\n");
+    write(&copy.self_dir().join("MEMORY.md"), "Learned.\n");
+    fx.end(&copy, TurnEnd::SandboxStillRunning);
+    let (run, ended) = (&queued.ack.run_id, RunOutcome::Succeeded);
+    fx.storage
+        .record_run_finished(&fx.space_id, &outside, run, ended, None)
+        .unwrap();
+    fx.storage.delete_thread(&fx.space_id, &outside).unwrap();
+
+    save_leftover_copies(&fx.storage, &fx.workcopies()).unwrap();
+    assert!(fx.pending().is_empty());
+    assert_eq!(read(&fx.agent("MEMORY.md")), "Learned.\n");
+    assert!(!fx.agent("drafts").exists());
+}
+
+#[test]
+fn an_outside_chat_that_lists_the_skill_it_added_is_told_of_no_loss() {
+    let fx = fixture();
+    let (outside, _) = fx.outside_chat("Please review the release");
+    let copy = fx.start_in(&outside);
+    write(&copy.self_dir().join("skills/two/SKILL.md"), "Two\n");
+    let path = copy.self_dir().join("agent.yaml");
+    let mut yaml: AgentYaml = serde_yaml::from_str(&read(&path)).unwrap();
+    yaml.skills.push("two".to_string());
+    write(&path, serde_yaml::to_string(&yaml).unwrap());
+
+    assert_eq!(lines(&fx.succeed(&copy)), ["skill added skills/two"]);
+    assert_eq!(fx.skills(), ["reports", "two"]);
+    assert!(fx.pending().is_empty());
 }
 
 #[test]
