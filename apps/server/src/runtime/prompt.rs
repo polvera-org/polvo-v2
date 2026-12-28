@@ -252,7 +252,7 @@ pub fn append_waiting(prompt: &mut String, files: &[String]) {
     add(prompt, text!("waiting"), &[("files", &files.join(", "))]);
 }
 
-/// For a chat with a message from outside, whose edit of an identity file is not kept.
+/// For a chat with a message from outside, whose edit of an identity file or a skill is not kept.
 pub fn append_proposes_nothing(prompt: &mut String) {
     add(prompt, text!("proposes-nothing"), &[]);
 }
