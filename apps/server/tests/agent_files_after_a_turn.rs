@@ -547,28 +547,149 @@ fn a_chat_from_outside_proposes_nothing_and_says_so() {
 }
 
 #[test]
-fn a_skill_from_an_outside_chat_leaves_the_waiting_proposal_with_its_own_chat() {
+fn a_chat_from_outside_changes_no_skill_and_says_so() {
     let fx = fixture();
+    write(
+        &fx.space_dir.join("skills/weekly/SKILL.md"),
+        "Not assigned\n",
+    );
     let own = fx.start();
     rename(&own, "Renamed");
     assert_eq!(lines(&fx.succeed(&own)), ["identity proposed agent.yaml"]);
-
+    let yaml = read(&fx.agent("agent.yaml"));
     let (outside, _) = fx.outside_chat("Please review the release");
+
+    // It adds one, takes one of the catalog, edits its own, and lists what it added.
     let copy = fx.start_in(&outside);
-    write(&copy.self_dir().join("skills/two/SKILL.md"), "Two\n");
-    rename(&copy, "From outside");
+    let mine = copy.self_dir();
+    write(&mine.join("skills/two/SKILL.md"), "Two\n");
+    write(&mine.join("skills/weekly/SKILL.md"), "From outside\n");
+    write(&mine.join("skills/reports/scripts/run.sh"), "echo two\n");
+    write(&mine.join("MEMORY.md"), "Learned.\n");
+    let mut listed: AgentYaml = serde_yaml::from_str(&read(&mine.join("agent.yaml"))).unwrap();
+    listed.skills.push("two".to_string());
+    write(
+        &mine.join("agent.yaml"),
+        serde_yaml::to_string(&listed).unwrap(),
+    );
+    let items = fx.succeed(&copy);
     assert_eq!(
-        lines(&fx.succeed(&copy)),
-        ["skill added skills/two", "identity not_saved agent.yaml"]
+        lines(&items),
+        [
+            "memory saved MEMORY.md",
+            "skill not_saved skills/reports",
+            "skill not_saved skills/two",
+            "skill not_saved skills/weekly",
+            "identity not_saved agent.yaml",
+        ]
+    );
+    let reason = |item: &AgentFileItem| item.reason.clone().unwrap();
+    for item in &items[1..4] {
+        assert!(reason(item).contains("message from outside"), "{item:?}");
+        assert!(reason(item).contains("Nothing in this folder"), "{item:?}");
+    }
+    assert!(!reason(&items[4]).contains("folder"), "{:?}", items[4]);
+
+    // It deletes one.
+    let copy = fx.start_in(&outside);
+    std::fs::remove_dir_all(copy.self_dir().join("skills/reports")).unwrap();
+    let items = fx.succeed(&copy);
+    assert_eq!(lines(&items), ["skill not_saved skills/reports"]);
+    assert!(!reason(&items[0]).contains("folder"), "{:?}", items[0]);
+
+    // A turn that did not finish leaves no draft of one, and its deletions count for nothing.
+    let copy = fx.start_in(&outside);
+    write(&copy.self_dir().join("skills/half/SKILL.md"), "Half\n");
+    std::fs::remove_dir_all(copy.self_dir().join("skills/reports")).unwrap();
+    std::fs::remove_file(copy.self_dir().join("SOUL.md")).unwrap();
+    assert_eq!(
+        lines(&fx.end(&copy, TurnEnd::Unfinished)),
+        ["skill not_saved skills/half"]
     );
 
+    let catalog = fx.space_dir.join("skills");
+    assert_eq!(read(&catalog.join("reports/SKILL.md")), SKILL);
+    assert_eq!(read(&catalog.join("reports/scripts/run.sh")), "echo one\n");
+    assert_eq!(read(&catalog.join("weekly/SKILL.md")), "Not assigned\n");
+    assert!(!catalog.join("two").exists() && !catalog.join("half").exists());
+    assert_eq!(read(&fx.agent("agent.yaml")), yaml);
+    assert!(!fx.agent("drafts").exists());
+    // What waited from the owner's chat can still be applied.
     let pending = fx.pending();
     assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].thread_id.as_ref(), Some(&fx.thread_id));
     apply_proposal(&fx.storage, &fx.space_id, &fx.space_dir, &pending[0].id).unwrap();
-    let yaml: AgentYaml = serde_yaml::from_str(&read(&fx.agent("agent.yaml"))).unwrap();
-    assert_eq!(yaml.name, "Renamed");
-    assert_eq!(yaml.skills, ["reports", "two"]);
+    assert_eq!(fx.skills(), ["reports"]);
+}
+
+#[test]
+fn a_chat_from_outside_leaves_the_drafts_of_skills_as_they_are() {
+    let fx = fixture();
+    write(&fx.agent("drafts/skills/charts/SKILL.md"), "Mine\n");
+    write(&fx.agent("drafts/2/skills/charts/draw.sh"), "echo mine\n");
+    let (outside, _) = fx.outside_chat("Please review the release");
+    let copy = fx.start_in(&outside);
+    let mine = copy.self_dir();
+    for path in [
+        "drafts/2/skills/charts/draw.sh",
+        "drafts/new/SKILL.md",
+        "drafts/skills/charts/more.sh",
+        "Skills/two/run.sh",
+        "copy/skill.md",
+    ] {
+        write(&mine.join(path), "From outside\n");
+    }
+    std::fs::remove_file(mine.join("drafts/skills/charts/SKILL.md")).unwrap();
+    // Memory about skills is memory, also as a draft.
+    write(&mine.join("memory/skills/index.md"), "Learned.\n");
+    write(&fx.agent("memory/skills/index.md"), "Owner.\n");
+
+    let mut saved = lines(&fx.succeed(&copy));
+    saved.sort();
+    assert_eq!(
+        saved,
+        [
+            "memory not_saved memory/skills/index.md -> agents/polvo/drafts/memory/skills/index.md",
+            "other not_saved Skills",
+            "other not_saved copy",
+            "other not_saved drafts/2/skills/charts/draw.sh",
+            "other not_saved drafts/new/SKILL.md",
+            "other not_saved drafts/skills/charts/more.sh",
+        ]
+    );
+    let drafts = fx.agent("drafts");
+    assert_eq!(read(&drafts.join("skills/charts/SKILL.md")), "Mine\n");
+    assert_eq!(read(&drafts.join("2/skills/charts/draw.sh")), "echo mine\n");
+    assert!(!drafts.join("skills/charts/more.sh").exists());
+    assert!(!drafts.join("new").exists() && !drafts.join("copy").exists());
+
+    // Without anything else refused, it is told that the deletion was.
+    let copy = fx.start_in(&outside);
+    std::fs::remove_dir_all(copy.self_dir().join("drafts/skills")).unwrap();
+    assert_eq!(
+        lines(&fx.succeed(&copy)),
+        ["other not_saved drafts/skills/charts/SKILL.md"]
+    );
+    assert_eq!(read(&drafts.join("skills/charts/SKILL.md")), "Mine\n");
+}
+
+#[test]
+fn a_draft_stays_when_a_chat_from_outside_moves_it_where_it_may_not_write() {
+    let fx = fixture();
+    write(&fx.agent("drafts/plan.md"), "Plan\n");
+    let (outside, _) = fx.outside_chat("Please review the release");
+    for target in ["drafts/SOUL.md", "skills/plan/SKILL.md"] {
+        let copy = fx.start_in(&outside);
+        write(&copy.self_dir().join(target), "Plan, edited\n");
+        std::fs::remove_file(copy.self_dir().join("drafts/plan.md")).unwrap();
+        let items = fx.succeed(&copy);
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert_eq!(items[0].action, "not_saved");
+        assert_eq!(read(&fx.agent("drafts/plan.md")), "Plan\n");
+    }
+
+    let copy = fx.start_in(&outside);
+    std::fs::remove_file(copy.self_dir().join("drafts/plan.md")).unwrap();
+    assert_eq!(lines(&fx.succeed(&copy)), ["other deleted drafts/plan.md"]);
 }
 
 #[test]
@@ -633,6 +754,7 @@ fn a_deleted_chat_proposes_nothing() {
     let (outside, queued) = fx.outside_chat("Please review the release");
     let copy = fx.start_in(&outside);
     write(&copy.self_dir().join("SOUL.md"), "# From outside\n");
+    write(&copy.self_dir().join("skills/two/SKILL.md"), "Two\n");
     write(&copy.self_dir().join("MEMORY.md"), "Learned.\n");
     fx.end(&copy, TurnEnd::SandboxStillRunning);
     let (run, ended) = (&queued.ack.run_id, RunOutcome::Succeeded);
@@ -645,22 +767,6 @@ fn a_deleted_chat_proposes_nothing() {
     assert!(fx.pending().is_empty());
     assert_eq!(read(&fx.agent("MEMORY.md")), "Learned.\n");
     assert!(!fx.agent("drafts").exists());
-}
-
-#[test]
-fn an_outside_chat_that_lists_the_skill_it_added_is_told_of_no_loss() {
-    let fx = fixture();
-    let (outside, _) = fx.outside_chat("Please review the release");
-    let copy = fx.start_in(&outside);
-    write(&copy.self_dir().join("skills/two/SKILL.md"), "Two\n");
-    let path = copy.self_dir().join("agent.yaml");
-    let mut yaml: AgentYaml = serde_yaml::from_str(&read(&path)).unwrap();
-    yaml.skills.push("two".to_string());
-    write(&path, serde_yaml::to_string(&yaml).unwrap());
-
-    assert_eq!(lines(&fx.succeed(&copy)), ["skill added skills/two"]);
-    assert_eq!(fx.skills(), ["reports", "two"]);
-    assert!(fx.pending().is_empty());
 }
 
 #[test]

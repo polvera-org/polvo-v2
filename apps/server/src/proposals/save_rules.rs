@@ -13,10 +13,10 @@ use super::save_files::{Outcome, Save, kind_of};
 use super::workcopy::{Files, files_in, same_files};
 use crate::spaces::schema::{AgentYaml, atomic_write, sha256_hex, slugify_id};
 use crate::spaces::snapshot::skill_folder_name;
-use crate::types::{ProposalRecord, ProposalState};
+use crate::types::ProposalState;
 
 const CHANGED_MEANWHILE: &str = "It was changed elsewhere while the agent worked.";
-pub(super) const FROM_OUTSIDE: &str = "A chat with a message from outside cannot change SOUL.md or agent.yaml, or leave a draft of them. Ask for the change in a chat of your own.";
+pub(super) const FROM_OUTSIDE: &str = "A chat with a message from outside cannot change SOUL.md, agent.yaml or a skill, or a draft of one. Ask for the change in a chat of your own.";
 
 /// Removes the file and the folders this leaves empty, up to `root`.
 fn remove_with_empty_folders(file: &Path, root: &Path) -> Result<()> {
@@ -54,17 +54,15 @@ impl Save<'_> {
                 };
                 return Ok(Outcome::Draft(format!("{what} cannot be a folder.")));
             }
-            return Ok(match (self.finished, unchanged) {
-                (true, true) => {
-                    let agent_dir = self.live_path(&format!("agents/{}", self.copy.agent_id))?;
-                    remove_with_empty_folders(&live_path, &agent_dir)?;
-                    self.written.push(target);
-                    Outcome::Done("deleted")
-                }
-                (true, false) if !live.is_empty() => Outcome::Refused(
-                    "It was changed elsewhere while the agent worked, so it stays.",
-                ),
-                _ => Outcome::Unchanged,
+            return Ok(if unchanged {
+                let agent_dir = self.live_path(&format!("agents/{}", self.copy.agent_id))?;
+                remove_with_empty_folders(&live_path, &agent_dir)?;
+                self.written.push(target);
+                Outcome::Done("deleted")
+            } else if live.is_empty() {
+                Outcome::Unchanged
+            } else {
+                Outcome::Refused("It was changed elsewhere while the agent worked, so it stays.")
             });
         };
         if kind_of(path) == "memory"
@@ -95,24 +93,19 @@ impl Save<'_> {
     }
 
     pub(super) fn other(&mut self, _: &str, mine: &Files, _: &Files) -> Result<Outcome> {
-        Ok(match (mine.is_empty(), self.finished) {
-            (true, true) => {
-                Outcome::Refused("Only memory files, skills and deliverables can be deleted.")
-            }
-            (true, false) => Outcome::Unchanged,
-            (false, _) => Outcome::Draft(
+        Ok(if mine.is_empty() {
+            Outcome::Refused("Only memory files, skills and deliverables can be deleted.")
+        } else {
+            Outcome::Draft(
                 "Only memory, skills, deliverables, SOUL.md and agent.yaml have a place here."
                     .to_string(),
-            ),
+            )
         })
     }
 
     pub(super) fn skill(&mut self, path: &str, mine: &Files, base: &Files) -> Result<Outcome> {
         let name = path.strip_prefix("skills/").unwrap_or(path);
         if mine.is_empty() {
-            if !self.finished {
-                return Ok(Outcome::Unchanged);
-            }
             self.removed_skills.push(name.to_string());
             return Ok(Outcome::Done("unassigned"));
         }
@@ -149,11 +142,7 @@ impl Save<'_> {
         yaml_changed: bool,
     ) -> Result<Outcome> {
         let Some(my_file) = mine.get("") else {
-            return Ok(if self.finished {
-                Outcome::Refused("Only the owner can delete this file.")
-            } else {
-                Outcome::Unchanged
-            });
+            return Ok(Outcome::Refused("Only the owner can delete this file."));
         };
         let live_path = self.live_path(&self.agent_path(path))?;
         let changed = if path == "agent.yaml" {
@@ -178,15 +167,10 @@ impl Save<'_> {
             }
             text = serde_yaml::to_string(&yaml)?;
         }
-        if self.in_outside_chat()? {
-            return Ok(Outcome::Refused(FROM_OUTSIDE));
-        }
-        Ok(
-            match self.propose(path, text, "Edited by the agent", None) {
-                Ok(()) => Outcome::Done("proposed"),
-                Err(err) => Outcome::Draft(err.to_string()),
-            },
-        )
+        Ok(match self.propose(path, text, "Edited by the agent") {
+            Ok(()) => Outcome::Done("proposed"),
+            Err(err) => Outcome::Draft(err.to_string()),
+        })
     }
 
     /// A deleted chat counts as one: nobody can tell any more what was in it.
@@ -196,25 +180,14 @@ impl Save<'_> {
             || self.storage.is_outside_chat(&self.copy.space_id, chat)?)
     }
 
-    /// The new proposal belongs to this turn, or to the one that made `carried_on`.
-    fn propose(
-        &mut self,
-        path: &str,
-        content: String,
-        reason: &str,
-        carried_on: Option<&ProposalRecord>,
-    ) -> Result<()> {
-        let (thread_id, run_id) = match carried_on {
-            Some(old) => (old.thread_id.as_ref(), old.run_id.as_ref()),
-            None => (Some(&self.copy.thread_id), Some(&self.copy.run_id)),
-        };
+    fn propose(&mut self, path: &str, content: String, reason: &str) -> Result<()> {
         let (proposal, created) = create_identity_proposal(&ProposeIdentityRequest {
             storage: self.storage,
             space_id: &self.copy.space_id,
             space_root: self.space_root,
             agent_id: &self.copy.agent_id,
-            thread_id,
-            run_id,
+            thread_id: Some(&self.copy.thread_id),
+            run_id: Some(&self.copy.run_id),
             reason,
             files: &[ProposeFileInput {
                 path: path.to_string(),
@@ -229,8 +202,7 @@ impl Save<'_> {
     }
 
     /// Write the agent's own skill changes to `agent.yaml`, and to the pending proposal for that
-    /// file, which could not be applied any more otherwise. A chat with a message from outside
-    /// proposes nothing, so there the proposal stays with the turn that made it.
+    /// file, which could not be applied any more otherwise.
     pub(super) fn assign_skills(&mut self) -> Result<()> {
         if self.added_skills.is_empty() && self.removed_skills.is_empty() {
             return Ok(());
@@ -247,15 +219,13 @@ impl Save<'_> {
             self.storage
                 .list_proposals(&self.copy.space_id, Some(ProposalState::Pending), None)?;
         let before = sha256_hex(&before);
-        let outside = self.in_outside_chat()?;
         for proposal in pending {
             for file in &proposal.files {
                 if file.path == target && file.base_revision == before {
                     let mut yaml: AgentYaml = serde_yaml::from_str(&file.proposed_text)?;
                     self.change_skills(&mut yaml);
                     let text = serde_yaml::to_string(&yaml)?;
-                    let carried_on = outside.then_some(&proposal);
-                    self.propose("agent.yaml", text, &proposal.reason, carried_on)?;
+                    self.propose("agent.yaml", text, &proposal.reason)?;
                 }
             }
         }
