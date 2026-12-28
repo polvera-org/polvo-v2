@@ -468,6 +468,28 @@ async fn projects_have_their_real_paths_and_the_prompt_says_who_else_works_there
 }
 
 #[tokio::test]
+async fn an_agent_without_a_project_starts_in_the_tmp_of_its_chat() {
+    let fx = Fixture::new(0);
+
+    let turn = fx.live_runtime().prepare_turn(&request(&fx, "one")).await;
+
+    let turn = turn.unwrap();
+    // A file with a relative path goes there, so the agent must know it.
+    assert!(turn.system_prompt.contains("You start in /tmp."));
+    let sandbox = turn.env.sandbox;
+    assert_eq!(sandbox.default_cwd, "/tmp");
+    let folder = |guest: &str| {
+        let mount = sandbox
+            .mounts
+            .iter()
+            .find(|m| m.guest_path == Path::new(guest));
+        mount.unwrap().host_path.clone()
+    };
+    assert!(folder("/tmp").ends_with(Path::new("tmp").join(fx.thread_id.as_str())));
+    assert!(folder("/workspace/wiki").ends_with("wiki"));
+}
+
+#[tokio::test]
 async fn the_tools_of_polvo_start_with_the_python_of_the_image() {
     let fx = Fixture::new(0);
     let mut services = fx.services.clone();
@@ -783,6 +805,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
         .await
         .unwrap();
     let (_spawner, sandbox) = start(&crab, &turn.env).await;
+    assert_eq!(bash(&sandbox, "pwd").await, "/tmp");
 
     // Variables, for the tools of Crab and for a process that starts with an empty environment.
     let shown = "echo $HOME $GH_TOKEN $MY_API $NPM_CONFIG_PREFIX && gh --version";

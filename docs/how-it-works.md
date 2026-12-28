@@ -81,6 +81,7 @@ Every harness gets the same sandbox: the `general` image, up to 3 CPUs and 4 GB 
 
 - **Home.** `/home/sandcrab` is `homes/<space id>` in the data directory. All agents of a space share it, and it stays between turns. `npm install -g` installs there. `~/.local/bin` and `~/.cargo/bin` are on PATH, so tools that agents install, such as Rust with rustup, are there in later turns. Polvo writes a `.gitconfig` with your global Git name and email if the home has none.
 - **/tmp.** Each chat has its own, `tmp/<thread id>` in the data directory. It stays between turns, and Polvo removes it 5 minutes after the last turn of the chat ended. If a project of the agent is inside `/tmp`, `/tmp` is new in every turn instead.
+- **Start folder.** An agent starts in its first project, or in the `/tmp` of its chat if it has none.
 - **Attached files.** What you attach to a chat is in `attachments/<thread id>` in the data directory. The agent reads it in `/workspace/attachments` and cannot change it. Polvo keeps these files.
 - **Everything else** in the sandbox is gone after the turn.
 - **Network.** It is on. Turn it off for a space in Settings → Space, or with `network: false` in `space.yaml`. Claude Code and Antigravity then fail at once, because they cannot reach their model.

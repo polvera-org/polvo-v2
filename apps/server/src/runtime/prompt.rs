@@ -138,7 +138,8 @@ Everything else is gone after your turn, such as running programs."
         ""
     };
     let variables = env.credentials.iter().map(|line| format!("\n  - {line}"));
-    let values: [(&str, &str); 6] = [
+    let values: [(&str, &str); 7] = [
+        ("start", &env.sandbox.default_cwd),
         ("folders", &kept.join(", ")),
         ("leftovers", leftovers),
         ("attachments", attachments),
