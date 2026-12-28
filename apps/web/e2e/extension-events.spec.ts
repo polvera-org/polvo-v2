@@ -1,20 +1,10 @@
-import { execFileSync } from 'node:child_process'
-import { createHmac } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { PASSWORD, shots, signIn, SIZES, startPolvo, type Polvo } from './polvo'
+import { mention, SIGNING_SECRET, sql, writeDemo } from './demoExtension'
 
-const DEMO = `api: 0
-title: Demo
-credentials: [{ key: token, label: Bot token }, { key: signing_secret, label: Signing secret }]
-webhook: { signing: slack-v0, secret: signing_secret }
-events:
-  mention: { description: Someone mentions the bot in a channel }
-  dm: { description: Someone writes a direct message to the bot }
-receive: { run: [python3, receive.py] }
-`
 const ANSWER = `steps:
   - id: look
     type: agent_turn
@@ -32,29 +22,10 @@ const root = () => join(polvo.dataDir, 'my-space')
 const write = (text: string, name = 'answer') => writeFileSync(join(root(), `workflows/${name}.yaml`), text)
 
 /** Writes what the dispatcher of events writes, for states that are slow to reach with real ones. */
-const sql = (text: string) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', join(polvo.dataDir, 'polvo.sqlite3'), text])
-const connection = (set: string) => sql(`UPDATE extension_connections SET ${set}`)
+const connection = (set: string) => sql(polvo, `UPDATE extension_connections SET ${set}`)
 const refuse = (sender: string, preview: string, at: string) =>
-  sql(`INSERT INTO extension_senders (space_id, extension_id, sender, allowed, event, preview, refused_at)
+  sql(polvo, `INSERT INTO extension_senders (space_id, extension_id, sender, allowed, event, preview, refused_at)
        VALUES ('${spaceId}', 'demo', '${sender}', 0, 'demo.mention', '${preview}', '${at}')`)
-
-/** The demo's `receive` answers with the body of the request, so a test says what the event is. */
-const RECEIVE = "import json, sys\nprint(json.load(sys.stdin)['body'])\n"
-let sent = 0
-
-/** A signed request to the webhook, as a service sends it. */
-async function arrive(from: string, text: string) {
-  const token = sql(`SELECT webhook_token FROM extension_connections`).toString().trim()
-  const body = JSON.stringify({ event: 'demo.mention', id: `E${++sent}`, conversation: from, from, text, data: {} })
-  const time = Math.floor(Date.now() / 1000)
-  const signature = createHmac('sha256', 'made-up-signing-secret').update(`v0:${time}:${body}`).digest('hex')
-  const answer = await fetch(`${polvo.url}/webhooks/${token}`, {
-    method: 'POST',
-    headers: { 'x-slack-request-timestamp': `${time}`, 'x-slack-signature': `v0=${signature}` },
-    body,
-  })
-  expect(answer.status).toBe(200)
-}
 
 async function api(page: Page, method: string, path: string, data?: unknown) {
   const answer = await page.request.fetch(`${polvo.url}/api/v1/spaces${path}`, {
@@ -118,10 +89,7 @@ test('an extension lists its events, and a space without a workflow says what is
   await signIn(page, polvo)
   spaceId = (await api(page, 'POST', '', { root_path: join(polvo.dataDir, 'my-space'), name: 'My space' })).id
   await api(page, 'POST', `/${spaceId}/agents`, { id: 'scout', name: 'Scout' })
-  const dir = join(polvo.dataDir, 'extensions/demo')
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, 'extension.yaml'), DEMO)
-  writeFileSync(join(dir, 'receive.py'), RECEIVE)
+  writeDemo(polvo)
 
   await openDemo(page)
   await expect(page.getByText('Someone mentions the bot in a channel')).toBeVisible()
@@ -213,7 +181,7 @@ test('an extension that lacks the secret for events says so before a workflow is
   const secret = page.getByLabel('Signing secret')
   await expect(secret).toBeFocused()
   await expect(secret).toBeInViewport()
-  await page.keyboard.type('made-up-signing-secret')
+  await page.keyboard.type(SIGNING_SECRET)
   await page.keyboard.press('Enter')
   await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
   await expect(lacks).toHaveCount(0)
@@ -414,7 +382,7 @@ test('the owner decides who may start work, and sees how the last event went', a
 })
 
 test('by keyboard, the focus goes from one refused sender to the next, and then to a heading', async ({ page }) => {
-  sql(`DELETE FROM extension_senders`)
+  sql(polvo, `DELETE FROM extension_senders`)
   for (let n = 1; n <= 3; n++) refuse(`U0OTHER${n}`, 'hello?', `2026-12-2${4 - n}T07:00:00.000Z`)
   await openDemo(page)
   const allow = (n: number) => page.getByRole('button', { name: `Allow U0OTHER${n}` })
@@ -440,7 +408,7 @@ test('by keyboard, the focus goes from one refused sender to the next, and then 
 })
 
 test('events show by themselves, and never put another person under the pointer', async ({ page }) => {
-  sql(`DELETE FROM extension_senders`)
+  sql(polvo, `DELETE FROM extension_senders`)
   connection(`last_event_at = NULL, last_error = NULL, paused_until = NULL`)
   await openDemo(page)
   await expect(page.getByText('No event has come yet.')).toBeVisible()
@@ -448,18 +416,18 @@ test('events show by themselves, and never put another person under the pointer'
   const allow = (id: string) => page.getByRole('button', { name: `Allow ${id}` })
 
   // Nobody touches the page: the event, and who was refused, appear. The newest is first.
-  await arrive('ANN', 'one')
+  await mention(polvo, 'ANN', 'one')
   await expect(ids).toHaveText(['ANN'])
   await expect(page.getByText('Last event:')).toBeVisible()
-  await arrive('BOB', 'two')
-  await arrive('CAT', 'three')
+  await mention(polvo, 'BOB', 'two')
+  await mention(polvo, 'CAT', 'three')
   await expect(ids).toHaveText(['CAT', 'BOB', 'ANN'])
 
   // With the pointer on a row, a new one goes to the end, and one who writes again stays in place.
   await allow('BOB').hover()
-  await arrive('DAN', 'four')
+  await mention(polvo, 'DAN', 'four')
   await expect(ids).toHaveText(['CAT', 'BOB', 'ANN', 'DAN'])
-  await arrive('ANN', 'one more')
+  await mention(polvo, 'ANN', 'one more')
   await expect(page.getByText('one more')).toBeVisible()
   await expect(ids).toHaveText(['CAT', 'BOB', 'ANN', 'DAN'])
   await page.mouse.move(0, 0)
@@ -467,7 +435,7 @@ test('events show by themselves, and never put another person under the pointer'
 
   // The same with the focus, also from one row to the next, and once the pressed button is gone.
   await allow('DAN').focus()
-  await arrive('EVE', 'five')
+  await mention(polvo, 'EVE', 'five')
   await expect(ids).toHaveText(['ANN', 'DAN', 'CAT', 'BOB', 'EVE'])
   await page.keyboard.press('Tab')
   await expect(allow('CAT')).toBeFocused()
@@ -488,7 +456,7 @@ test('events show by themselves, and never put another person under the pointer'
       document.body.dataset.tapped = 'yes'
     }).observe(list, { childList: true })
   })
-  await arrive('FAY', 'six')
+  await mention(polvo, 'FAY', 'six')
   await expect(ids).toHaveText(['FAY', 'EVE', 'ANN', 'DAN', 'BOB'])
   await expect(page.locator('body')).toHaveAttribute('data-tapped', 'yes')
   // The row that was tapped says so in place of its last line, so nothing moves again. Then it is as before.
@@ -516,12 +484,12 @@ test('events show by themselves, and never put another person under the pointer'
 })
 
 test('an event that only waits is not called failed, and the page says so until it went through', async ({ page }) => {
-  sql(`DELETE FROM extension_senders`)
+  sql(polvo, `DELETE FROM extension_senders`)
   connection(`last_event_at = NULL, last_error = NULL, paused_until = NULL`)
   await openDemo(page)
   await expect(page.getByText('No event has come yet.')).toBeVisible()
   rmSync(sandbox)
-  await arrive('ANN', 'hello')
+  await mention(polvo, 'ANN', 'hello')
   const waiting = page.getByText('An event is waiting.')
   await expect(waiting).toBeVisible()
   await expect(page.getByText('extension demo receive could not run:')).toBeVisible()
@@ -531,14 +499,14 @@ test('an event that only waits is not called failed, and the page says so until 
 
   // The sandbox starts again, and the next event wakes Polvo. Both are refused, so no run clears anything.
   linkSandbox()
-  await arrive('BOB', 'hello')
+  await mention(polvo, 'BOB', 'hello')
   await expect(page.getByRole('list', { name: 'Refused lately' }).locator('bdi')).toHaveText(['BOB', 'ANN'])
   await expect(waiting).toHaveCount(0)
   await expect(page.getByText('Last event:')).toBeVisible()
 })
 
 test('a workflow that cannot start says which others wait for it, and the list marks the extension', async ({ page }) => {
-  sql(`DELETE FROM extension_senders`)
+  sql(polvo, `DELETE FROM extension_senders`)
   write(ANSWER)
   write(ANSWER, 'log')
   await openDemo(page)
