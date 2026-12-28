@@ -32,6 +32,7 @@ impl fmt::Debug for AnsweredPort {
 /// What a sandbox gets: its folders, variables and network.
 #[derive(Debug, Clone)]
 pub struct SandboxEnvironment {
+    /// `/tmp` unless the sandbox is for work in another folder, such as a project.
     pub default_cwd: String,
     pub mounts: Vec<MountEntry>,
     pub variables: BTreeMap<String, String>,

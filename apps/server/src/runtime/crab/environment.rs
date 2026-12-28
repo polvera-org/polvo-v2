@@ -59,7 +59,6 @@ impl TurnEnvironment {
             warn!(%space_id, error = %err, "the home of the space is not complete");
         }
         let mut env = SandboxEnvironment::new(true);
-        env.default_cwd = GUEST_HOME.to_string();
         env.mount(home, GUEST_HOME, MountMode::ReadWrite);
         env.mount(tools, GUEST_TOOLS, MountMode::ReadOnly);
         env.set("HOME", GUEST_HOME);

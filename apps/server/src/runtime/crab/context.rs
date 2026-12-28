@@ -11,7 +11,7 @@ use crate::proposals::{
 };
 use crate::runtime::TurnRequest;
 use crate::runtime::crab::environment::{
-    GUEST_HOME, GUEST_TASKS, GUEST_WAITING, GUEST_WORKFLOWS, check_project_folder,
+    GUEST_TASKS, GUEST_WAITING, GUEST_WORKFLOWS, check_project_folder,
 };
 use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::prompt::{
@@ -252,9 +252,6 @@ fn mount_snapshot_dirs(
     if snap.wiki_dir.is_dir() {
         env.sandbox
             .mount(&snap.wiki_dir, "/workspace/wiki", MountMode::ReadWrite);
-        if env.sandbox.default_cwd == GUEST_HOME {
-            env.sandbox.default_cwd = "/workspace/wiki".to_string();
-        }
     }
     env.sandbox
         .mount(&snap.tasks_dir, GUEST_TASKS, MountMode::ReadWrite);
