@@ -278,6 +278,29 @@ async fn an_arm_with_an_old_image_says_so_and_keeps_no_workbench_of_it() {
     assert_eq!(turn.open("Studio", "build").await["new"], true);
 }
 
+/// Agents have files in it, so only a missing SSH server may cost a workbench.
+#[tokio::test]
+async fn a_set_up_that_fails_leaves_the_workbench() {
+    let hub = Hub::start().await;
+    let arm = Computer::join(&hub, &hub.url).await;
+    let bridge = ToolsBridge::start(&hub.services).await.unwrap();
+    let space = Space::add(&hub, "a").await;
+    let turn = space.turn(&bridge, "polvo").await;
+    open(&turn, "build").await;
+    let made = oldest_first(&hub, &arm).await;
+
+    // The set-up writes the key to a file of this name, and cannot.
+    let in_the_way = arm.programs.keys(&made[0]).join("new");
+    std::fs::create_dir(&in_the_way).unwrap();
+    let failed = turn.open("Studio", "build").await;
+    assert!(says(&failed).contains("could not be set up"), "{failed}");
+    assert_eq!(failed["workbenches"], json!(["build"]));
+    assert_eq!(oldest_first(&hub, &arm).await, made);
+
+    std::fs::remove_dir(&in_the_way).unwrap();
+    assert_eq!(turn.open("Studio", "build").await["new"], false);
+}
+
 #[tokio::test]
 async fn the_port_leads_only_to_a_workbench_of_the_turns_own_space() {
     let hub = Hub::start().await;
@@ -427,9 +450,14 @@ async fn of_two_workbenches_of_one_name_every_open_and_every_ssh_reach_the_oldes
     }
     assert!(!arm.programs.keys(&made[1]).exists());
 
+    // An image without an SSH server costs only the one that was looked at.
+    arm.programs.old_image.store(true, Ordering::SeqCst);
+    let refused = turn.open("Studio", "build").await;
+    assert!(says(&refused).contains("has no SSH server"), "{refused}");
+    assert_eq!(oldest_first(&hub, &arm).await, made[1..]);
+    arm.programs.old_image.store(false, Ordering::SeqCst);
+
     // Without the oldest, an open lets the agents into the next.
-    let destroy = async |client: ServerClient| client.destroy(&made[0]).await;
-    (hub.services.arms.ask_sandcrab(&arm.id, destroy).await).unwrap();
     open(&turn, "build").await;
     let (_, mut sshd) = knock(&port, line.as_bytes()).await;
     assert_eq!(read_line(&mut sshd).await, format!("in {}", made[1]));

@@ -2,7 +2,7 @@
 //! of them, and labels say whose each one is.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -35,7 +35,8 @@ const OLD_IMAGE: &str = "The image of the sandboxes on this arm is too old: it h
     the arm: install Sandcrab again (`curl -fsSL \
     https://raw.githubusercontent.com/polvera-org/sandcrab/main/scripts/install.sh | sh`), build \
     the image (`~/.sandcrab/dist/current/templates/build.sh base ts-dev general`), and start the \
-    arm again. Until then another try ends the same way.";
+    arm again. On a Mac, Docker must be running for the build and for the next workbench. Until then \
+    another try ends the same way.";
 
 /// One workbench of a space on an arm.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -114,9 +115,11 @@ impl ConnectedArms {
                 }
             };
             if !arms.let_in(&id, &sandbox, &home).await? {
-                // Nobody was ever in it, so it has no files. If this fails, the next open finds it
-                // and tries again.
-                let _ = arms.remove(&id, &home).await;
+                // Nobody was ever in this one, so it has no files. Another of the same name may have
+                // some. If this fails, the next open finds it and tries again.
+                let destroy = async |client: ServerClient| client.destroy(&sandbox).await;
+                let _ = arms.ask_sandcrab(&id.arm, destroy).await;
+                SshFolder::open(&home)?.forget(&id.host())?;
                 bail!(OLD_IMAGE);
             }
             Ok(opened)
@@ -130,22 +133,17 @@ impl ConnectedArms {
         let arms = self.clone();
         let removing = tokio::spawn(async move {
             let _turn = arms.at_work.take(&id).await;
-            arms.remove(&id, &home).await
+            let labels = labels(&id.space, Some(&id.name));
+            let found = arms.sandboxes(&id.arm, &labels).await?;
+            // More than one only as `CREATE_WAIT` says.
+            for (sandbox, _) in &found {
+                arms.ask_sandcrab(&id.arm, async |client| client.destroy(sandbox).await)
+                    .await?;
+            }
+            SshFolder::open(&home)?.forget(&id.host())?;
+            Ok(!found.is_empty())
         });
         removing.await.context("removing the workbench failed")?
-    }
-
-    /// For a caller that has the name in `at_work`.
-    async fn remove(&self, id: &WorkbenchId, home: &Path) -> Result<bool> {
-        let labels = labels(&id.space, Some(&id.name));
-        let found = self.sandboxes(&id.arm, &labels).await?;
-        // More than one only as `CREATE_WAIT` says.
-        for (sandbox, _) in &found {
-            self.ask_sandcrab(&id.arm, async |client| client.destroy(sandbox).await)
-                .await?;
-        }
-        SshFolder::open(home)?.forget(&id.host())?;
-        Ok(!found.is_empty())
     }
 
     /// The sandbox that is this workbench. Of more than one it is always the oldest, so that every
