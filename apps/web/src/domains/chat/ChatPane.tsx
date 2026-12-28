@@ -14,8 +14,6 @@ import { QueuedMessages } from './QueuedMessages'
 import { StopTaskDialog } from './StopTaskDialog'
 import { useAttachments, type ComposerFile } from './useAttachments'
 import { useFollowEnd } from './useFollowEnd'
-import { useWorkflowRuns } from './useWorkflowRuns'
-import { whoWaits } from './whoWaits'
 import { Button } from '../../ui/Button'
 import { holdFocus } from '../../ui/holdFocus'
 import './chat.css'
@@ -85,8 +83,8 @@ export function ChatPane({
 
   const activeRun = activeRunId ? state.runs.find((r) => r.id === activeRunId) : undefined
   const isBusy = Boolean(activeRunId) || isSending
-  const workflowRuns = useWorkflowRuns(space.id, thread.id)
-  const waits = whoWaits(activeRun, workflowRuns, thread.id)
+  // Who loses the result if the turn is stopped. A turn that stops already has nothing to lose.
+  const waits = activeRun?.status === 'cancelling' ? undefined : activeRun?.task
   // The turn that the owner is asked about stopping. When it ends, there is nothing to ask.
   const [asking, setAsking] = useState<string>()
   const asked = asking && asking === activeRunId ? waits : undefined
@@ -292,7 +290,6 @@ export function ChatPane({
         activeRunId={activeRunId ?? null}
         unknown={unknown}
         team={team}
-        workflowRuns={workflowRuns}
         scroll={scroll}
         loadOlder={loadOlder}
         reload={retry}

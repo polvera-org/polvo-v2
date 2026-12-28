@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import type { Agent } from '../../shared/model'
-import type { ThreadState, SpaceInfo, ThreadInfo, WorkflowRun } from '../../api'
+import type { ThreadState, SpaceInfo, ThreadInfo } from '../../api'
 import { ProposalCards, useVisibleProposalCount } from '../proposals/ProposalCards'
 import { ChatBones } from './ChatBones'
 import { ChatContextSummary } from './ChatContextSummary'
@@ -8,6 +8,7 @@ import { ChatTranscript } from './ChatTranscript'
 import { OlderMessages } from './OlderMessages'
 import type { Team } from './Delegations'
 import { useDelegations } from './useDelegations'
+import { useWorkflowRuns } from './useWorkflowRuns'
 import { Button } from '../../ui/Button'
 
 export function ChatPaneScroll({
@@ -19,7 +20,6 @@ export function ChatPaneScroll({
   activeRunId,
   unknown,
   team,
-  workflowRuns,
   scroll,
   loadOlder,
   reload,
@@ -37,8 +37,6 @@ export function ChatPaneScroll({
   /** There is nothing to show, and no load has said that the chat is empty. */
   unknown: boolean
   team: Team
-  /** The workflow runs this chat started. */
-  workflowRuns: WorkflowRun[]
   scroll: RefObject<HTMLDivElement | null>
   loadOlder: () => void
   reload: () => void
@@ -53,6 +51,7 @@ export function ChatPaneScroll({
   const prompt = firstPrompt(state.contextSummary?.projects[0])
   const proposalCount = useVisibleProposalCount(agent.id, thread.id)
   const delegations = useDelegations(space.id, thread.id)
+  const workflowRuns = useWorkflowRuns(space.id, thread.id)
   const empty = !state.messages.length && !activeRunId
   return (
     <div className="pv-content-scroll" ref={scroll}>

@@ -249,7 +249,7 @@ pub struct RunRecord {
     pub started_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<String>,
-    /// Set in a thread snapshot when another chat waits for what this turn says.
+    /// Set in a thread snapshot when another chat or a workflow waits for what this turn says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<GivenTask>,
 }

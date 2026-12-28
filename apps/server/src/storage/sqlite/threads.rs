@@ -145,9 +145,13 @@ impl Storage {
                 "SELECT id, space_id, thread_id, agent_id, user_message_id, status, outcome,
                         error_code, error_message, input_tokens, output_tokens,
                         created_at, started_at, finished_at,
-                        (SELECT from_thread_id FROM messages
-                         WHERE id = runs.user_message_id AND role = 'teammate'
-                           AND step_outcome IS NULL),
+                        (SELECT CASE role WHEN 'outside' THEN thread_id ELSE from_thread_id END
+                         FROM messages
+                         WHERE id = runs.user_message_id
+                           AND (role = 'outside' OR (role = 'teammate' AND step_outcome IS NULL
+                                -- A delegated task has a parent: nobody waits once its chat is gone.
+                                AND (runs.parent_run_id IS NULL
+                                     OR from_thread_id IN (SELECT id FROM threads))))),
                         parent_run_id IS NULL
                  FROM runs WHERE space_id = ?1 AND thread_id = ?2
                    AND (?3 IS NULL OR finished_at IS NULL OR finished_at >= ?3)

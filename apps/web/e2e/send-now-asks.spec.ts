@@ -1,5 +1,22 @@
+import { execFileSync } from 'node:child_process'
+import { createHash, createHmac } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
+
+/** An extension whose `receive` answers with the body of the request, so a test says what the event is. */
+const DEMO = `api: 0
+title: Demo
+credentials: [{ key: signing_secret, label: Signing secret }]
+webhook: { signing: slack-v0, secret: signing_secret }
+events:
+  mention: { description: Someone mentions the bot in a channel }
+receive: { run: [python3, receive.py] }
+`
+const RECEIVE = "import json, sys\nprint(json.load(sys.stdin)['body'])\n"
+const ANSWER = 'steps: [{ id: reply, type: agent_turn, with: { chat: origin } }]\n'
 
 /** A first run with the teammates `names`, with the main agent's chat open. */
 async function team(page: Page, polvo: Polvo, ...names: string[]) {
@@ -157,5 +174,82 @@ test("Send now in the chat of a workflow's step says what becomes of the step", 
     await expect(step).toHaveAttribute('data-state', 'Failed', { timeout: 20_000 })
   } finally {
     await polvo.stop()
+  }
+})
+
+/** Connects the demo extension and turns on a `chat: origin` workflow for it. Returns what sends an event. */
+async function mentions(page: Page, polvo: Polvo, space: string, headers: Record<string, string>) {
+  const dir = join(polvo.dataDir, 'extensions/demo')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'extension.yaml'), DEMO)
+  writeFileSync(join(dir, 'receive.py'), RECEIVE)
+  const send = async (method: string, path: string, data?: unknown) => {
+    const answer = await page.request.fetch(`${space}${path}`, { method, headers, data })
+    expect(answer.ok(), await answer.text()).toBe(true)
+    return answer.json()
+  }
+  await send('PUT', '/extensions/demo', { credentials: { signing_secret: 'made-up' } })
+  await send('POST', '/file', { root: 'workflows', path: 'answer.yaml', text: ANSWER })
+  const { agents } = await send('GET', '')
+  const sha256 = createHash('sha256').update(ANSWER).digest('hex')
+  await send('PUT', '/extensions/demo/events/demo.mention/workflows/answer', { agent_id: agents[0].id, sha256 })
+  await send('PUT', '/extensions/demo/allowlist/ANN')
+  const database = join(polvo.dataDir, 'polvo.sqlite3')
+  const token = execFileSync('sqlite3', [database, 'SELECT webhook_token FROM extension_connections']).toString().trim()
+
+  let sent = 0
+  return async (text: string) => {
+    const body = JSON.stringify({ event: 'demo.mention', id: `E${++sent}`, conversation: 'C1', from: 'ANN', text, data: {} })
+    const time = Math.floor(Date.now() / 1000)
+    const signature = createHmac('sha256', 'made-up').update(`v0:${time}:${body}`).digest('hex')
+    const answer = await fetch(`${polvo.url}/webhooks/${token}`, {
+      method: 'POST',
+      headers: { 'x-slack-request-timestamp': `${time}`, 'x-slack-signature': `v0=${signature}` },
+      body,
+    })
+    expect(answer.status).toBe(200)
+  }
+}
+
+test('Send now asks in a chat whose turn is a step, also when the workflows did not load', async ({ page }) => {
+  test.setTimeout(120_000)
+  // What runs `receive` is the stand-in of the server tests, not a sandbox.
+  const bin = mkdtempSync(join(tmpdir(), 'polvo-sandbox-'))
+  const sandbox = join(bin, 'sandbox')
+  symlinkSync(resolve('apps/server/tests/fixtures/fake_action_sandbox.sh'), sandbox)
+  process.env.POLVO_SANDBOX_COMMAND = sandbox
+  const polvo = await startPolvo(4269, 3000)
+  try {
+    const { space, headers } = await team(page, polvo)
+    await page.route('**/workflows/runs?*', (route) => route.abort())
+    const arrive = await mentions(page, polvo, space, headers)
+    const { composer, queue, stop, dialog } = partsOf(page, 'Polvo')
+    const asks = async () => {
+      await composer.fill('Are you there?')
+      await composer.press('Enter')
+      await queue.getByRole('button', { name: 'Send queued message now' }).click()
+      await expect(dialog.getByRole('heading', { name: 'Stop this step?' })).toBeVisible()
+    }
+
+    // A chat that is opened while the step runs.
+    await arrive('Is it up?')
+    await page.getByRole('list', { name: 'Polvo chats' }).getByRole('button', { name: 'demo: Is it up?' }).click()
+    await expect(stop).toBeVisible()
+    await asks()
+    await dialog.getByRole('button', { name: 'Keep waiting' }).click()
+    // The step ends, and what waited is the owner's turn.
+    await expect(queue).toHaveCount(0, { timeout: 30_000 })
+    await expect(stop).toHaveCount(0, { timeout: 30_000 })
+
+    // A step that starts in the open chat.
+    await arrive('And now?')
+    await expect(stop).toBeVisible()
+    await asks()
+    await dialog.getByRole('button', { name: 'Stop and send' }).click()
+    await expect(queue).toHaveCount(0)
+  } finally {
+    delete process.env.POLVO_SANDBOX_COMMAND
+    await polvo.stop()
+    rmSync(bin, { recursive: true, force: true })
   }
 })

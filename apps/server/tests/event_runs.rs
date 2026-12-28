@@ -17,7 +17,7 @@ use polvo::spaces::schema::sha256_hex;
 use polvo::storage::{NewMessage, Storage};
 use polvo::turns::Turns;
 use polvo::types::{
-    EventSubscription, MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId,
+    EventSubscription, GivenTask, MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId,
 };
 use polvo::workflows::{self, ApprovedWorkflow, TURN_HOOKS, approved_workflow};
 use sandcrab_workflow::{Engine, RunRecord, RunState as WorkflowState, StepState};
@@ -511,6 +511,29 @@ async fn an_event_that_is_started_again_finds_its_run() {
     let chat = fx.chat_of(&run);
     assert_eq!(fx.messages(&chat).len(), 2);
     assert_eq!(fx.turns_of(&chat).len(), 1);
+}
+
+/// Its chat can be open when the turn starts, so the event says it as the snapshot does.
+#[tokio::test]
+async fn a_turn_of_the_chat_says_that_a_workflow_step_waits_for_it() {
+    let fx = Fixture::new(60_000);
+    let mut events = fx.storage.event_streams.subscribe(&fx.space_id);
+    let run = fx.event_run(json!([answer()]), &mention("E1", "Is it up?"));
+    let chat = fx.chat_of(&run);
+    let queued = loop {
+        let event = tokio::time::timeout(SOON, events.recv()).await;
+        let event = event.unwrap().unwrap();
+        if event.kind == "run.queued" {
+            break event;
+        }
+    };
+    let task = GivenTask {
+        from_thread_id: chat.clone(),
+        workflow_step: true,
+    };
+    assert_eq!(queued.data["task"], serde_json::to_value(&task).unwrap());
+    let snapshot = fx.storage.get_thread_snapshot(&fx.space_id, &chat);
+    assert_eq!(snapshot.unwrap().runs[0].task, Some(task));
 }
 
 /// The message is in the chat before the run has any result, so a run that ends before its
