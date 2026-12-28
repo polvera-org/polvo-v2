@@ -5,6 +5,7 @@ use anyhow::{Result, bail};
 use serde_json::json;
 use tracing::warn;
 
+use super::save_rules::FROM_OUTSIDE;
 use super::workcopy::{Files, WorkingCopy, copy_file, files_in, join, path_in_space, same_files};
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
@@ -177,7 +178,14 @@ impl Save<'_> {
                 return Ok(());
             }
             self.check_size(mine)?;
-            match decide(self, path, mine, base)? {
+            // The agent would get such a draft back in a chat of the owner's, and propose it there.
+            let no_draft = names_identity(path, mine) && self.in_outside_chat()?;
+            let outcome = if no_draft && path.starts_with("drafts/") {
+                Outcome::Refused(FROM_OUTSIDE)
+            } else {
+                decide(self, path, mine, base)?
+            };
+            match outcome {
                 Outcome::Unchanged => {}
                 // Most turns add to the log, so the chat does not repeat it each time.
                 Outcome::Done("saved") if path.starts_with("log/") => {}
@@ -188,6 +196,9 @@ impl Save<'_> {
                     reason: None,
                     draft: None,
                 }),
+                Outcome::Draft(_) if no_draft => {
+                    self.not_saved(kind, path, FROM_OUTSIDE.to_string(), None);
+                }
                 Outcome::Draft(reason) => {
                     let draft = self.draft(path, mine)?;
                     self.not_saved(kind, path, reason, Some(draft));
@@ -299,6 +310,16 @@ pub(super) fn kind_of(path: &str) -> &'static str {
         ["skills", _, ..] => "skill",
         _ => "other",
     }
+}
+
+/// Whether a file of the unit, or a folder it is in, has the name of an identity file. A disk may
+/// ignore letter case.
+fn names_identity(unit: &str, files: &Files) -> bool {
+    files.keys().any(|rel| {
+        join(unit, rel).split('/').any(|name| {
+            name.eq_ignore_ascii_case("SOUL.md") || name.eq_ignore_ascii_case("agent.yaml")
+        })
+    })
 }
 
 /// What is saved as one thing: a skill folder, a draft, a deliverable, a note, a file, or another
