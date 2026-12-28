@@ -39,7 +39,7 @@ If you changed what the product does, a route or an event, change its doc in the
 
 - Every change reaches `main` through a pull request. Nobody pushes to `main`.
 - Open it as a draft while you work. Keep it to one subject.
-- The check `linux-x86_64` must pass. It runs `scripts/check.sh` and takes about 10 minutes.
+- The check `linux-x86_64` must pass. It passes when every part of `scripts/check.sh` did, which takes about 8 minutes.
 - A maintainer reviews and merges it.
 
 For a larger change, open an issue first and say what you want to build. It saves you work if the answer is a smaller design, or no.

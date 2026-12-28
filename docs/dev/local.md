@@ -80,9 +80,9 @@ Add one file, `apps/server/migrations/sqlite/<timestamp>_<what_it_does>.sql`, fo
 ./scripts/check.sh --skip-install
 ```
 
-GitHub runs this on each pull request. Before you push, the quick checks and the tests that your change can break are enough. In an agent's sandbox the full run takes far longer than on GitHub.
+GitHub runs this on each pull request, its three parts side by side: `fast`, `rust` and `e2e`. `./scripts/check.sh rust` runs one of them. Before you push, the quick checks and the tests that your change can break are enough. In an agent's sandbox the full run takes far longer than on GitHub.
 
-That gate checks the names and the direction of the server's dependencies, then runs the web build, Rust formatting and clippy, `cargo test -p polvo`, the unit tests of the web app, and Playwright e2e. To run a part of it:
+`fast` checks the names and the direction of the server's dependencies, Rust formatting and clippy, and runs the unit tests of the web app. `rust` is `cargo test -p polvo`. `e2e` builds the web app and the server, and runs Playwright. To run less than a part:
 
 ```sh
 cargo fmt --all -- --check

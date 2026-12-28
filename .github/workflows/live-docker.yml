@@ -16,7 +16,6 @@ defaults:
 
 jobs:
   live-docker:
-    name: linux-x86_64
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
