@@ -9,7 +9,9 @@ use polvo::runtime::ScriptedRuntime;
 use polvo::runtime::tools::{ScopedToolExtras, ScopedToolOutcome, execute_scoped_tool_with};
 use polvo::storage::Storage;
 use polvo::turns::Turns;
-use polvo::types::{MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId, ThreadInfo};
+use polvo::types::{
+    GivenTask, MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId, ThreadInfo,
+};
 use polvo::workflows::TURN_HOOKS;
 use serde_json::{Value, json};
 use support::{Fixture, wait_until};
@@ -173,6 +175,12 @@ async fn the_tool_returns_before_the_teammate_ends() {
         .get_thread_snapshot(&fx.space_id, &given.thread_id)
         .unwrap();
     assert_eq!(chat.thread.title, "Review the branch.");
+    // The turn says which chat waits for it: the message that says so may be on an older page.
+    let given_by = GivenTask {
+        from_thread_id: fx.thread_id.clone(),
+        workflow_step: false,
+    };
+    assert_eq!(chat.runs[0].task, Some(given_by));
     let message = &chat.messages[0];
     assert_eq!(message.role, MessageRole::Teammate);
     assert_eq!(message.from_thread_id.as_ref(), Some(&fx.thread_id));
@@ -718,6 +726,9 @@ async fn a_chat_that_a_teammate_started_is_marked_and_the_owners_chats_are_not()
     assert!(snapshot(&given.thread_id).thread.delegated);
     assert!(!snapshot(&direct.id).thread.delegated);
     assert!(!snapshot(&fx.thread_id).thread.delegated);
+    for chat in [&direct.id, &fx.thread_id] {
+        assert!(snapshot(chat).runs.iter().all(|run| run.task.is_none()));
+    }
 }
 
 /// Until v0.1.7 a plan sent the task of a step as a message of the owner, and `commands` kept

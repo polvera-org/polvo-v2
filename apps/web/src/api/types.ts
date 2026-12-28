@@ -247,6 +247,15 @@ export interface RunRecord {
   created_at: string
   started_at?: string
   finished_at?: string
+  /** Set in a thread snapshot when another chat waits for what this turn says. */
+  task?: GivenTask
+}
+
+/** The task of a turn that another chat gave: stopping the turn takes its result from that chat. */
+export interface GivenTask {
+  /** The chat that delegated it, or that started the workflow. */
+  from_thread_id: string
+  workflow_step: boolean
 }
 
 /** A picture that a tool call returned. `name` is the file the server keeps for the chat. */
