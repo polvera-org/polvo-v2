@@ -7,8 +7,8 @@ use uuid::Uuid;
 use super::{Storage, insert_event_tx, now_rfc3339};
 use crate::storage::{CancelCommandResult, EnqueueSendResult, NewMessage, StorageError};
 use crate::types::{
-    API_VERSION, AgentId, CancelAck, EventEnvelope, MessageRole, NOT_TRIED_AGAIN, RequestId, RunId,
-    RunOutcome, SendAck, SpaceId, ThreadId,
+    API_VERSION, AgentId, CancelAck, EventEnvelope, GivenTask, MessageRole, NOT_TRIED_AGAIN,
+    RequestId, RunId, RunOutcome, SendAck, SpaceId, ThreadId,
 };
 
 impl Storage {
@@ -370,16 +370,25 @@ pub(super) fn enqueue_tx(
         &now,
     )?;
 
+    let mut queued = json!({
+        "run_id": run_id,
+        "user_message_id": message_id
+    });
+    // A message from outside starts its turn for a workflow step, in a chat that can be open: the
+    // page learns it here. Any other turn that somebody waits for starts in a new chat.
+    if role == MessageRole::Outside {
+        queued["task"] = json!(GivenTask {
+            from_thread_id: thread_id.clone(),
+            workflow_step: true,
+        });
+    }
     let run_event = insert_event_tx(
         tx,
         space_id,
         thread_id,
         Some(&run_id),
         "run.queued",
-        &json!({
-            "run_id": run_id,
-            "user_message_id": message_id
-        }),
+        &queued,
         &now,
     )?;
 

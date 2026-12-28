@@ -665,7 +665,16 @@ async fn the_result_for_a_deleted_chat_is_dropped() {
         thread_id: outcome.output["thread_id"].as_str().unwrap().into(),
         run_id: outcome.output["run_id"].as_str().unwrap().into(),
     };
+    let task = || {
+        let chat = fx
+            .storage
+            .get_thread_snapshot(&fx.space_id, &given.thread_id);
+        chat.unwrap().runs[0].task.clone()
+    };
+    assert!(task().is_some());
     fx.storage.delete_thread(&fx.space_id, &side).unwrap();
+    // Nobody waits for the turn any more.
+    assert_eq!(task(), None);
 
     wait_until(SOON, || fx.state_of(&given) == RunState::Running).await;
     fx.turns.runtime.cancel(&given.run_id).await;

@@ -247,7 +247,7 @@ export interface RunRecord {
   created_at: string
   started_at?: string
   finished_at?: string
-  /** Set in a thread snapshot when another chat waits for what this turn says. */
+  /** Set in a thread snapshot when another chat or a workflow waits for what this turn says. */
   task?: GivenTask
 }
 
@@ -391,6 +391,8 @@ export interface MessageCompletedData {
 export interface RunQueuedData {
   run_id: string
   user_message_id: string
+  /** Set only for a workflow step that runs in its own chat, which can be open. */
+  task?: GivenTask
 }
 
 /** All that waits in the chat now. */

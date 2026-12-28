@@ -91,7 +91,7 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
       const existing = state.runs.find((r) => r.id === data.run_id)
       const ts = event.created_at
       const run: RunRecord = existing
-        ? { ...existing, status: 'queued', user_message_id: data.user_message_id }
+        ? { ...existing, status: 'queued', user_message_id: data.user_message_id, task: data.task ?? existing.task }
         : {
             id: data.run_id,
             space_id: event.space_id,
@@ -100,6 +100,7 @@ export function applyThreadEventKind(state: ThreadState, event: EventEnvelope): 
             user_message_id: data.user_message_id,
             status: 'queued',
             created_at: ts,
+            task: data.task,
           }
       return { ...state, runs: upsertRun(state.runs, run) }
     }
