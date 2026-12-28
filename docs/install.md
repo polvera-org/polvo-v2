@@ -211,27 +211,30 @@ Then Settings → Arms on the hub shows **Ready for workbenches** in the arm's r
 
 #### Set up a Mac
 
-These steps are by hand, and [nobody has tried them](#not-yet-tried).
+These steps are by hand. [They have not been tried as they stand](#not-yet-tried): the `--from-source` build of step 3 has not run on a Mac.
 
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and [Homebrew](https://brew.sh). Start Docker, and keep it running until step 3 is done: it builds the image, and the first sandbox makes its disk from it. Workbenches run on libkrun, not in Docker.
-2. Install libkrun and what makes its disks, and put the second on the `PATH` of this Terminal:
+2. Install what makes the disks of the sandboxes (`e2fsprogs`) and what builds libkrun (`rust`, `lld` and `xz`), and put the first on the `PATH` of this Terminal. The build also needs Apple's Command Line Tools, which the install of Homebrew brings.
 
    ```sh
-   brew install libkrun libkrunfw e2fsprogs
+   brew install e2fsprogs rust lld xz
    export PATH="$(brew --prefix e2fsprogs)/sbin:$PATH"
    ```
 
-3. In the same Terminal, install Sandcrab, build the image, install Sandcrab's copy of libkrun, and start one sandbox. That checks that libkrun starts it, and makes the disk from the image that every workbench uses:
+3. In the same Terminal, install Sandcrab, build the image, build Sandcrab's copy of libkrun, and start one sandbox. That checks that libkrun starts it, and makes the disk from the image that every workbench uses:
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/polvera-org/sandcrab/main/scripts/install.sh | sh
    cd ~/.sandcrab/dist/current
+   export SANDCRAB_CRABD="$HOME/.sandcrab/dist/current/crabd"
    templates/build.sh base ts-dev general
-   ~/.local/bin/sandcrab libkrun install
+   ~/.local/bin/sandcrab libkrun install --from-source
    ~/.local/bin/sandcrab --backend libkrun run -t general -- true
    ```
 
-   `sandcrab libkrun install` takes only the versions of libkrun that it names, and says so when Homebrew has others. [Sandcrab's macOS setup](https://github.com/polvera-org/sandcrab/blob/main/docs/hosting.md#2-macos-apple-silicon) says what to do then.
+   The `export` is for the last line: the `sandcrab` command does not look for the `crabd` of its own package, as the arm does.
+
+   Homebrew's libkrun is newer than what Sandcrab 0.5.6 takes, so `--from-source` builds the version that it does take.
 4. Start the arm again, so that it looks again:
 
    ```sh
@@ -250,7 +253,7 @@ Then Settings → Arms on the hub should show **Ready for workbenches** in the a
 It does not cover these, and `open_workbench` or `ssh` then fails:
 
 - **Docker stopped later, on a Linux arm.** The row still says ready until the arm starts again. Start Docker.
-- **The image is too old.** One built with Sandcrab 0.5.4 or older has no SSH server. Run the build command of your setup above again, then start the arm again.
+- **The image is too old.** One built with Sandcrab 0.5.4 or older has no SSH server. On an arm set up before 0.5.5, run the `install.sh` line and then the `build.sh` line of your setup above again, then start the arm again: the old release builds the old image.
 - **The image has no disk yet, on a Mac.** Step 3 makes it. After a new build of the image or an update of Sandcrab, the next workbench makes a new one. Docker must run for that, and its `docker` command must be in a folder of [the service's `PATH`](#the-arms-service): `command -v docker` in Terminal shows where it is.
 
 #### What a workbench reaches
@@ -291,6 +294,8 @@ On Linux, `docker ps` shows a second, small container beside each sandbox, with 
 
 The hub takes only an arm of its own version. After you update the hub, install the same version on each arm, with the command of step 5 of [Join](#join) or the plain [curl command](#install-with-curl), then stop the arm's service and start it again. Until then Settings → Arms shows the arm as **Needs an update** with both versions, and the arm asks again about once a minute.
 
+This does not update Sandcrab or the image of the sandboxes. An arm set up before Sandcrab 0.5.5 must [build the image again](#when-the-row-is-ready-and-a-workbench-does-not-open), and so must the hub for [its own image](#run-on-a-vps), or agents have no `rsync` to send files with.
+
 The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. After updating an arm, stop it and start it again.` If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
 
 **On a Mac, use the command of step 5 when the arm's service was installed by Polvo 0.2.4 or older.** An update of the program alone keeps the old service file, whose `PATH` has no Homebrew, and the arm then says that it does not find `mke2fs`. With `POLVO_INSTALL_ARM_SERVICE=1` the installer writes the file again and starts the service with it.
@@ -325,14 +330,16 @@ This part was built and tried with a hub and `polvo arm` on Linux, started by ha
 
 On 2026-12-26 it was also tried on a Mac, with Polvo 0.2.2 and a hub on a VPS behind Caddy, over the internet. These worked there: the six steps of [Join](#join), the arm shown as **Online**, and the LaunchAgent turned on. The command of **Clone this space** cloned a space, and a push of a change to a wiki note arrived on the hub. The arm came back by itself after the Mac lost the network, was **Online** again after a restart of the Mac, and stopped for good after **Remove** on the hub. An [update](#update-the-hub-and-its-arms-together) from 0.2.2 to 0.2.3, the hub first and then the arm, brought it back **Online**.
 
+On 2026-12-28 workbenches were tried on a Mac, with Polvo 0.2.5 and a hub on a VPS behind Caddy. The hub reached Sandcrab on the arm, and the arm's service found `docker` by its `PATH`. `open_workbench` answered `Cannot connect to the Docker daemon` while Docker Desktop was off, and opened a workbench on libkrun once Docker ran. `remove_workbench` removed it.
+
 These were not tried:
 
 - **The rest of Git on an arm on a Mac.** The clone and the push above are all that was reported. Not checked there: that `git pull` and `git push` ask for nothing typed, that the Keychain holds no new entry afterwards, and a task moved by a push. Whether the `git` was Apple's or Homebrew's is not known.
 - **The LaunchAgent stopped and started by hand,** with the two `launchctl` commands of [The arm's service](#the-arms-service): that the arm goes offline when you stop it and comes back when you start it.
 - **`polvo-arm.service` under a real systemd:** that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
-- **Everything about workbenches on a Mac:** [the steps](#set-up-a-mac), whether the row then says ready, opening one, `ssh` into it from a hub on Linux, and what it reaches. The arm starts Sandcrab with libkrun there, which has never run, and neither has its check for `mke2fs`, or the `PATH` of its service.
+- **The rest of workbenches on a Mac:** [the steps](#set-up-a-mac) as they stand, with `--from-source`; `ssh` into a workbench (the image of that Mac was built before Sandcrab 0.5.5 and has no SSH server), `rsync` and a build in it; what it reaches; and what sleep or a loss of the network does to it.
 - **The steps of [Set up a Linux arm](#set-up-a-linux-arm), as written, on a computer with Docker.** A test on GitHub installs Sandcrab and builds the image the same way, and opens a workbench, uses `ssh`, `rsync` and `scp` in it and removes it on real Docker, with hub and arm in one program. With the two as separate programs, the row and both tools were tried against a stand-in for Docker, which runs no container; `ssh` was not tried there.
-- **A workbench on an arm that is another computer than the hub's,** with a real model using it.
+- **A model that works in a workbench on an arm that is another computer than the hub's.**
 - **A hub on your home network, macOS 15 or later.** The hub of the Mac above is not on its home network. macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
 
 ## Run on a VPS
