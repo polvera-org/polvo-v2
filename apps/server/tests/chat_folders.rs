@@ -9,7 +9,9 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use polvo::chat_folders::{attachments, create_tmp, keep_tool_image, remove_idle_tmp, tool_images};
+use polvo::chat_folders::{
+    attachments, create_claude_folder, create_tmp, keep_tool_image, remove_idle_tmp, tool_images,
+};
 use polvo::runtime::TurnRequest;
 use polvo::types::{RunId, RunOutcome, ThreadId};
 use rusqlite::params;
@@ -323,6 +325,8 @@ async fn the_tmp_of_a_chat_stays_until_5_minutes_after_its_last_turn() {
         "{prompt}"
     );
     std::fs::write(tmp.join("shot.png"), "png").unwrap();
+    // The Claude folder of a chat that has its own goes at the same time.
+    let claude = create_claude_folder(data_dir, thread).unwrap();
 
     // Its turn runs, then has just ended.
     remove_idle_tmp(data_dir, &fx.storage);
@@ -331,7 +335,7 @@ async fn the_tmp_of_a_chat_stays_until_5_minutes_after_its_last_turn() {
         .record_run_finished(&fx.space_id, thread, &run, RunOutcome::Succeeded, None)
         .unwrap();
     remove_idle_tmp(data_dir, &fx.storage);
-    assert!(tmp.join("shot.png").exists());
+    assert!(tmp.join("shot.png").exists() && claude.exists());
 
     let db = rusqlite::Connection::open(data_dir.join("polvo.sqlite3")).unwrap();
     let old = "2026-01-01T00:00:00.000Z";
@@ -341,7 +345,7 @@ async fn the_tmp_of_a_chat_stays_until_5_minutes_after_its_last_turn() {
     )
     .unwrap();
     remove_idle_tmp(data_dir, &fx.storage);
-    assert!(!tmp.exists());
+    assert!(!tmp.exists() && !claude.exists());
 
     create_tmp(data_dir, thread).unwrap();
     assert!(tmp.is_dir());

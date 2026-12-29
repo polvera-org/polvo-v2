@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use sandcrab_agent::engine::TurnOutcome;
 use sandcrab_sdk::{Output, ProcessSpec, Sandbox, StdinMode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 use tokio::sync::watch;
 
-use super::client::{AcpTurn, explain_exit, run_stdio_turn};
+use super::client::{AcpTurn, SignInEnded, explain_exit, run_stdio_turn};
 use crate::runtime::turn_output::TurnOutput;
 
 /// Runs the turn with an agent in the sandbox.
@@ -60,6 +60,15 @@ pub async fn run_sandbox_turn(
         }
     });
     let result = run_stdio_turn(stdin, stdout, turn, cancel, output).await;
+    if let Err(error) = &result
+        && error.is::<SignInEnded>()
+    {
+        // Another process may go on in this session, and two must not work in it.
+        if !process.cancel(None).await.tree_clean {
+            bail!("{error:#}, and the agent did not stop");
+        }
+        return result;
+    }
     let stderr = async {
         let exit = process.exit().await;
         match exit.exit_record() {

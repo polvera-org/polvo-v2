@@ -1,3 +1,4 @@
+use std::fmt;
 use std::future::Future;
 use std::time::Duration;
 
@@ -26,6 +27,8 @@ const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 /// How long the agent may take to stop by itself after a cancel.
 const CANCEL_LIMIT: Duration = Duration::from_secs(5);
 const MAX_STDERR_CHARS: usize = 1000;
+/// What ACP calls "Authentication required".
+const AUTH_REQUIRED: i64 = -32000;
 
 pub struct AcpTurn<'a> {
     pub cwd: &'a str,
@@ -36,12 +39,29 @@ pub struct AcpTurn<'a> {
     /// the earlier messages.
     pub text: &'a (dyn Fn(Option<&str>) -> String + Sync),
     pub resume_session: Option<&'a str>,
+    /// For an agent that goes on in the middle of a turn. In a new session it would do its work again.
+    pub must_resume: bool,
     pub model: &'a str,
     pub mcp_servers: &'a Value,
     pub run_id: &'a RunId,
     /// Where a text for this turn arrives while the agent works.
     pub steers: &'a Steers,
 }
+
+/// The model no longer takes the sign-in. What the agent did until then is in the session.
+#[derive(Debug)]
+pub struct SignInEnded {
+    pub session: String,
+    text: String,
+}
+
+impl fmt::Display for SignInEnded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for SignInEnded {}
 
 /// Runs one turn and reports what the agent does while it works.
 pub async fn run_stdio_turn(
@@ -139,6 +159,9 @@ async fn open_session<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
         load["sessionId"] = json!(id);
         match agent.call("session/load", load).await {
             Ok(_) => return Ok((id.to_string(), (turn.text)(Some(id)))),
+            Err(error) if turn.must_resume => {
+                return Err(error.context("the agent could not go on in its session"));
+            }
             Err(error) => warn!(%error, "the agent lost its session and gets the history instead"),
         }
     }
@@ -223,8 +246,16 @@ async fn follow_prompt<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
             Some("session/update") => updates.report(&message.params["update"], output).await,
             Some("_claude/sdkMessage") => updates.count_reply(&message.params["message"]["event"]),
             _ => {
-                if let Some(result) = agent.settle(message, prompt_id).await? {
-                    return Ok(result);
+                let sign_in_ended = message.id == Some(json!(prompt_id))
+                    && (message.error.as_ref()).is_some_and(|error| error["code"] == AUTH_REQUIRED);
+                match agent.settle(message, prompt_id).await {
+                    Ok(None) => {}
+                    Ok(Some(result)) => return Ok(result),
+                    Err(error) if sign_in_ended => {
+                        let (session, text) = (session_id.to_string(), format!("{error:#}"));
+                        return Err(SignInEnded { session, text }.into());
+                    }
+                    Err(error) => return Err(error),
                 }
             }
         }

@@ -358,3 +358,31 @@ impl Fixture {
         (chat.id, queued.unwrap())
     }
 }
+
+/// Saves a made-up sign-in of Claude Code, as Claude Code does.
+pub fn save_claude_login(data_dir: &Path, token: &str, seconds_left: i64) {
+    let folder = data_dir.join("oauth/claude");
+    std::fs::create_dir_all(&folder).unwrap();
+    let ends = (chrono::Utc::now().timestamp() + seconds_left) * 1000;
+    let login = json!({ "claudeAiOauth": { "accessToken": token, "expiresAt": ends } });
+    std::fs::write(folder.join(".credentials.json"), login.to_string()).unwrap();
+}
+
+/// Puts two scripts where Polvo installs Claude Code and its adapter, so it installs neither.
+pub fn add_claude_programs(data_dir: &Path, claude: &str, adapter: &str) {
+    let root = polvo::vendor::payload_root(data_dir);
+    let dist = "claude-agent-acp/node_modules/@agentclientprotocol/claude-agent-acp/dist";
+    let ready = polvo::vendor::ready_text();
+    for (file, text) in [
+        ("READY", ready.as_str()),
+        ("bin/claude", claude),
+        ("bin/agy", ""),
+        (&format!("{dist}/index.js"), adapter),
+    ] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(&path, mode).unwrap();
+    }
+}

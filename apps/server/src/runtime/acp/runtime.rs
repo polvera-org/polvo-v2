@@ -1,8 +1,10 @@
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, anyhow};
 use async_trait::async_trait;
 use sandcrab_agent::engine::{SandboxSpawner, TurnOutcome};
+use sandcrab_sdk::Sandbox;
 use tokio::sync::{mpsc, watch};
 use tracing::warn;
 
@@ -10,8 +12,10 @@ use super::client::AcpTurn;
 use super::guest::run_sandbox_turn;
 use super::host::run_host_turn;
 use super::launch::{agent_harness, guest_argv, vendor_model};
-use super::prepare::install_harness;
+use super::prepare::{add_harness_of_turn, install_harness};
+use super::sign_in::{AfterFailure, after_failure, second_failure};
 use crate::config::acp_command;
+use crate::oauth::ClaudeToken;
 use crate::runtime::crab::session::{SANDBOX_STOP_LIMIT, map_turn_outcome};
 use crate::runtime::crab::{
     CrabRuntime, CrabRuntimeServices, TurnEnvironment, cancelled, context, save_turn_files,
@@ -24,7 +28,6 @@ use crate::runtime::turn_output::TurnOutput;
 use crate::runtime::{Runtime, RuntimeEvent, Steered, TurnRequest};
 use crate::spaces::schema::{atomic_write, normalize_harness};
 use crate::types::{RunError, RunId, RunOutcome};
-use crate::vendor::add_harness;
 use crate::vendor::{GUEST_TOOLS, tools_root};
 
 /// The error of a turn whose harness needs the network, in a space that has it off.
@@ -219,6 +222,7 @@ impl AcpRuntime {
             context: &prepared.context,
             text: &text,
             resume_session: req.native_session_id.as_deref(),
+            must_resume: false,
             model: &model,
             mcp_servers: &mcp_servers,
             run_id: &req.run_id,
@@ -262,17 +266,30 @@ impl AcpRuntime {
         // As with Crab: whatever fails before there is a sandbox, the agent has got nothing.
         let not_started = |err| run_error("sandbox_unavailable", &err);
         let signal = cancel.clone();
-        let spawner = tokio::select! {
+        let services = self.crab.services().context("live services are required");
+        let services = services.map_err(not_started)?;
+        let (spawner, token) = tokio::select! {
             biased;
             () = cancelled(cancel) => return Ok(TurnOutcome::Interrupted),
-            spawner = self.prepare_sandbox(harness, env, &signal) => spawner.map_err(not_started)?,
+            spawner = self.prepare_sandbox(services, harness, env, &signal) => spawner.map_err(not_started)?,
         };
         let sandbox = spawner
             .spawn()
             .await
             .map_err(|err| not_started(anyhow!("the sandbox of {harness} did not start: {err}")))?;
-        let variables = &env.sandbox.variables;
-        let outcome = run_sandbox_turn(&sandbox, &argv, variables, turn, cancel, output).await;
+        let agent = AgentInSandbox {
+            sandbox: &sandbox,
+            argv: &argv,
+            variables: &env.sandbox.variables,
+        };
+        let outcome = match token {
+            None => (agent.run(None, turn, cancel, output).await)
+                .map_err(|err| run_error("acp_unavailable", &err)),
+            Some(token) => {
+                let data_dir = &services.data_dir;
+                (agent.run_with_token(data_dir, &token, turn, cancel, output)).await
+            }
+        };
         *sandbox_stopped = match tokio::time::timeout(SANDBOX_STOP_LIMIT, sandbox.destroy()).await {
             Ok(Ok(_)) => true,
             stopped => {
@@ -281,28 +298,76 @@ impl AcpRuntime {
                 false
             }
         };
-        outcome.map_err(|err| run_error("acp_unavailable", &err))
+        outcome
     }
 
     /// A cancelled run stops waiting for this.
     async fn prepare_sandbox(
         &self,
+        services: &CrabRuntimeServices,
         harness: &str,
         env: &mut TurnEnvironment,
         cancel: &watch::Receiver<bool>,
-    ) -> anyhow::Result<impl SandboxSpawner + use<>> {
-        let services = self.crab.services();
-        let services = services.context("live services are required")?;
+    ) -> anyhow::Result<(impl SandboxSpawner + use<>, Option<ClaudeToken>)> {
         let data_dir = &services.data_dir;
         // An install always runs to its end, so that two never write to the same folder.
         let (dir, name) = (data_dir.clone(), harness.to_string());
         tokio::spawn(async move { install_harness(&dir, &name).await }).await??;
-        add_harness(data_dir, harness, &mut env.sandbox)?;
+        let token = add_harness_of_turn(data_dir, harness, env).await?;
         if harness == "claude" {
             let limit = u64::from(services.claude_command_limit_minutes) * 60_000;
             env.sandbox.set("BASH_MAX_TIMEOUT_MS", limit.to_string());
         }
-        self.crab.sandbox_spawner(env, cancel).await
+        Ok((self.crab.sandbox_spawner(env, cancel).await?, token))
+    }
+}
+
+/// The program of a harness in the sandbox of its turn.
+struct AgentInSandbox<'a> {
+    sandbox: &'a Sandbox,
+    argv: &'a [String],
+    variables: &'a BTreeMap<String, String>,
+}
+
+impl AgentInSandbox<'_> {
+    /// Only the process of the agent gets the token, not the settings of the sandbox.
+    async fn run(
+        &self,
+        token: Option<&ClaudeToken>,
+        turn: &AcpTurn<'_>,
+        cancel: &mut watch::Receiver<bool>,
+        output: &mut TurnOutput<'_>,
+    ) -> anyhow::Result<TurnOutcome> {
+        let mut variables = self.variables.clone();
+        if let Some(token) = token {
+            let name = "CLAUDE_CODE_OAUTH_TOKEN".to_string();
+            variables.insert(name, token.secret().to_string());
+        }
+        run_sandbox_turn(self.sandbox, self.argv, &variables, turn, cancel, output).await
+    }
+
+    /// When the token ends in the middle of the turn, a new process goes on with a new one, once.
+    async fn run_with_token(
+        &self,
+        data_dir: &Path,
+        token: &ClaudeToken,
+        turn: &AcpTurn<'_>,
+        cancel: &mut watch::Receiver<bool>,
+        output: &mut TurnOutput<'_>,
+    ) -> Result<TurnOutcome, RunError> {
+        let error = match self.run(Some(token), turn, cancel, output).await {
+            Ok(outcome) => return Ok(outcome),
+            Err(error) => error,
+        };
+        match after_failure(data_dir, error, token, cancel).await {
+            AfterFailure::GoOn { session, token } => {
+                let rest = turn.go_on(&session);
+                (self.run(Some(&token), &rest, cancel, output).await)
+                    .map_err(|error| second_failure(error, &token))
+            }
+            AfterFailure::Stopped => Ok(TurnOutcome::Interrupted),
+            AfterFailure::Failed(error) => Err(error),
+        }
     }
 }
 

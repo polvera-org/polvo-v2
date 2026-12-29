@@ -82,6 +82,10 @@ async fn prepare_space(
         add_fallback_mounts(&mut out.env, req);
         return Ok(out);
     };
+    let outside = is_outside_chat(Some(&svc.storage), &req.space_id, Some(&req.thread_id));
+    if outside {
+        out.env.set_outside_chat(&req.thread_id);
+    }
     let Ok(Some(space_rec)) = svc.storage.get_space(&req.space_id) else {
         add_fallback_mounts(&mut out.env, req);
         return Ok(out);
@@ -139,9 +143,7 @@ async fn prepare_space(
     }
     append_wiki_launch_map(&mut out.system_prompt, &snap.wiki_dir);
     append_tasks(&mut out.system_prompt, &snap.agent.id);
-    let outside = is_outside_chat(Some(&svc.storage), &req.space_id, Some(&req.thread_id));
     if outside {
-        out.env.make_home_read_only();
         append_home_is_read_only(&mut out.context);
     }
     // The decisions can hold the owner's own words. They wait for a chat of the owner's.

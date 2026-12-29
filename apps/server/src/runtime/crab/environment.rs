@@ -40,6 +40,8 @@ pub struct TurnEnvironment {
     pub git_host: Option<String>,
     /// How to use each service credential variable, without its secret.
     pub credentials: Vec<String>,
+    /// The chat of the turn, if it holds a message from outside.
+    pub outside_chat: Option<ThreadId>,
 }
 
 /// The home that every sandbox of a space has.
@@ -76,12 +78,15 @@ impl TurnEnvironment {
             sandbox: env,
             git_host: None,
             credentials: Vec::new(),
+            outside_chat: None,
         }
     }
 
-    /// For a turn that installs nothing for the others: what is in the home still runs. The tools
-    /// here cannot start without a place to write, so they get one in the `/tmp` of the chat.
-    pub fn make_home_read_only(&mut self) {
+    /// For a turn in a chat with a message from outside: what is in the home still runs, and nothing
+    /// there changes. The tools here cannot start without a place to write, so they get one in the
+    /// `/tmp` of the chat. Claude Code gets a folder of the chat too (`add_harness_of_turn`).
+    pub fn set_outside_chat(&mut self, thread_id: &ThreadId) {
+        self.outside_chat = Some(thread_id.clone());
         for mount in &mut self.sandbox.mounts {
             if mount.guest_path == Path::new(GUEST_HOME) {
                 mount.mode = MountMode::ReadOnly;
@@ -298,7 +303,7 @@ mod tests {
         for host in ["github.com", "git.example.com"] {
             env.sign_in_to_git(host, "me", "secret".to_string());
         }
-        env.make_home_read_only();
+        env.set_outside_chat(&"chat".into());
         for harness in ["claude", "antigravity"] {
             crate::vendor::add_harness(data.path(), harness, &mut env.sandbox).unwrap();
         }

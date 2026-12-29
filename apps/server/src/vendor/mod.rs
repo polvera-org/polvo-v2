@@ -2,7 +2,7 @@ mod harness;
 mod install;
 mod paths;
 
-pub(crate) use harness::add_harness;
+pub(crate) use harness::{add_harness, add_harness_in};
 pub(crate) use install::run_install;
 pub use install::{ensure_gh, ensure_guest_payloads};
 pub use paths::{

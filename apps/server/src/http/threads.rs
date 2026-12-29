@@ -84,7 +84,8 @@ pub(super) async fn delete_thread_handler(
         for folder in [
             chat_folders::attachments(&state.data_dir, &thread_id),
             chat_folders::tool_images(&state.data_dir, &thread_id),
-            state.data_dir.join("tmp").join(thread_id.as_str()),
+            chat_folders::tmp(&state.data_dir, &thread_id),
+            chat_folders::claude_folder(&state.data_dir, &thread_id),
         ] {
             if let Err(err) = std::fs::remove_dir_all(&folder)
                 && err.kind() != std::io::ErrorKind::NotFound
