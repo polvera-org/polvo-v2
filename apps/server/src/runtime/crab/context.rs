@@ -15,9 +15,10 @@ use crate::runtime::crab::environment::{
 };
 use crate::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use crate::runtime::prompt::{
-    WITHOUT_SPACE, append_arms, append_computer, append_missing, append_others, append_own_files,
-    append_owner, append_projects, append_proposes_nothing, append_tasks, append_team, append_text,
-    append_waiting, append_wiki_launch_map, compose_space_system_prompt, context_block,
+    WITHOUT_SPACE, append_arms, append_computer, append_home_is_read_only, append_missing,
+    append_others, append_own_files, append_owner, append_projects, append_proposes_nothing,
+    append_tasks, append_team, append_text, append_waiting, append_wiki_launch_map,
+    compose_space_system_prompt, context_block,
 };
 use crate::runtime::tools::{is_outside_chat, tool_definitions};
 use crate::runtime::workbench_tools::ssh_port;
@@ -139,6 +140,10 @@ async fn prepare_space(
     append_wiki_launch_map(&mut out.system_prompt, &snap.wiki_dir);
     append_tasks(&mut out.system_prompt, &snap.agent.id);
     let outside = is_outside_chat(Some(&svc.storage), &req.space_id, Some(&req.thread_id));
+    if outside {
+        out.env.make_home_read_only();
+        append_home_is_read_only(&mut out.context);
+    }
     // The decisions can hold the owner's own words. They wait for a chat of the owner's.
     if !outside
         && let Ok(Some((decisions, ids))) =

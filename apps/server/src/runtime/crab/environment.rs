@@ -79,6 +79,23 @@ impl TurnEnvironment {
         }
     }
 
+    /// For a turn that installs nothing for the others: what is in the home still runs. The tools
+    /// here cannot start without a place to write, so they get one in the `/tmp` of the chat.
+    pub fn make_home_read_only(&mut self) {
+        for mount in &mut self.sandbox.mounts {
+            if mount.guest_path == Path::new(GUEST_HOME) {
+                mount.mode = MountMode::ReadOnly;
+            }
+        }
+        self.sandbox.set("NPM_CONFIG_CACHE", "/tmp/npm");
+        self.sandbox
+            .set("AGENT_BROWSER_SOCKET_DIR", "/tmp/agent-browser");
+        self.sandbox
+            .set("AGENT_BROWSER_SCREENSHOT_DIR", "/tmp/agent-browser");
+        // Chrome does not start without a folder for its crash reports.
+        self.sandbox.set("CHROME_CONFIG_HOME", "/tmp/chrome");
+    }
+
     /// The `/tmp` of the chat and its attached files. Call it after the projects are mounted: a
     /// project can be in `/tmp`, and then `/tmp` is new in every turn.
     pub fn add_chat_folders(&mut self, data_dir: &Path, thread_id: &ThreadId) {
@@ -189,6 +206,10 @@ pub fn is_reserved_variable(name: &str) -> bool {
         "HOME"
             | "PATH"
             | "NPM_CONFIG_PREFIX"
+            | "NPM_CONFIG_CACHE"
+            | "AGENT_BROWSER_SOCKET_DIR"
+            | "AGENT_BROWSER_SCREENSHOT_DIR"
+            | "CHROME_CONFIG_HOME"
             | "CARGO_NET_GIT_FETCH_WITH_CLI"
             | "GH_TOKEN"
             | "GH_ENTERPRISE_TOKEN"
@@ -277,6 +298,7 @@ mod tests {
         for host in ["github.com", "git.example.com"] {
             env.sign_in_to_git(host, "me", "secret".to_string());
         }
+        env.make_home_read_only();
         for harness in ["claude", "antigravity"] {
             crate::vendor::add_harness(data.path(), harness, &mut env.sandbox).unwrap();
         }

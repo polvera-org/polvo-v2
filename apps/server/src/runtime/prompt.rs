@@ -258,6 +258,12 @@ pub fn append_proposes_nothing(prompt: &mut String) {
     add(prompt, text!("proposes-nothing"), &[]);
 }
 
+/// For a chat with a message from outside. In the block, since Claude Code keeps the system prompt
+/// that a chat began with.
+pub fn append_home_is_read_only(prompt: &mut String) {
+    add(prompt, text!("home-read-only"), &[]);
+}
+
 pub fn append_team(prompt: &mut String, team: &[AgentDetail]) {
     let team = team.iter().map(|agent| {
         format!(
