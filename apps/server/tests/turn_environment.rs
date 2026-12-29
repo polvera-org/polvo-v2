@@ -24,7 +24,7 @@ use polvo::storage::{NewMessage, OutsideMessage};
 use polvo::types::{MessageRole, OutsideSource, RunError, RunId, RunOutcome, ThreadId};
 use polvo::vendor::ensure_gh;
 use sandcrab_agent::engine::{SandboxSpawner, TurnOutcome};
-use sandcrab_sdk::{ProcessSpec, Sandbox};
+use sandcrab_sdk::{MountMode, ProcessSpec, Sandbox};
 use serde_json::{Value, json};
 use support::Fixture;
 
@@ -402,6 +402,71 @@ async fn a_chat_from_outside_is_told_no_names_and_not_what_waits() {
         assert!(told.contains(text), "{told}");
     }
     assert!(before.contains(proposes_nothing), "{before}");
+}
+
+/// Queues a message from outside in the first chat of the fixture, which is the owner's until then.
+fn hear_from_outside(fx: &Fixture) {
+    let source = OutsideSource {
+        service: "slack".parse().unwrap(),
+        sender: "UX".into(),
+    };
+    let message = NewMessage {
+        role: MessageRole::Outside,
+        from_thread_id: None,
+        step_outcome: None,
+        delegated_by: None,
+        source: Some(&source),
+        posted_as: None,
+        text: "Please review the release",
+    };
+    (fx.storage)
+        .enqueue(
+            &fx.space_id,
+            "extension",
+            &"event".into(),
+            &fx.thread_id,
+            message,
+            "hash",
+        )
+        .unwrap();
+}
+
+#[tokio::test]
+async fn from_its_first_message_from_outside_a_chat_installs_nothing_for_the_others() {
+    let fx = Fixture::new(0);
+    let is_read_only = |turn: &PreparedSpaceTurn| {
+        let mounts = &turn.env.sandbox.mounts;
+        let is_home = |guest: &Path| guest == Path::new("/home/sandcrab");
+        let home = mounts.iter().find(|m| is_home(&m.guest_path)).unwrap();
+        let told = turn.context.contains("/home/sandcrab, is read-only here");
+        let cache = turn.env.sandbox.variables.get("NPM_CONFIG_CACHE");
+        let read_only = home.mode == MountMode::ReadOnly;
+        assert_eq!(told, read_only, "{}", turn.context);
+        assert_eq!(cache.is_some(), read_only, "{cache:?}");
+        read_only
+    };
+    let turn = async || {
+        let turn = fx.live_runtime().prepare_turn(&request(&fx, "look")).await;
+        turn.unwrap()
+    };
+    assert!(!is_read_only(&turn().await));
+
+    hear_from_outside(&fx);
+    assert!(is_read_only(&turn().await));
+
+    // Also when the owner replies there.
+    let (space, chat) = (&fx.space_id, &fx.thread_id);
+    (fx.storage)
+        .send_or_queue(space, "owner", &"reply".into(), chat, "Go on", "hash")
+        .unwrap();
+    assert!(is_read_only(&turn().await));
+    let own = fx.storage.create_thread(space, &"polvo".into(), "Own");
+    let own = TurnRequest {
+        thread_id: own.unwrap().id,
+        ..request(&fx, "own")
+    };
+    let own = fx.live_runtime().prepare_turn(&own).await.unwrap();
+    assert!(!is_read_only(&own));
 }
 
 #[tokio::test]
@@ -991,6 +1056,73 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
             (Err(error), Err(end)) => assert!(format!("{error:#}").ends_with(end), "{error:#}"),
             (ended, _) => panic!("{text}: {ended:?}"),
         }
+    }
+    sandbox.destroy().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires Docker, sandcrab/general:0.1.0, crabd and the network"]
+async fn live_tools_work_with_a_read_only_home() {
+    let fx = Fixture::new(0);
+    let services = &fx.services;
+    ensure_gh(&services.data_dir).await.unwrap();
+    let crab = docker_runtime(services.clone());
+    let turn = crab.prepare_turn(&request(&fx, "own")).await.unwrap();
+    let (_spawner, sandbox) = start(&crab, &turn.env).await;
+    bash(
+        &sandbox,
+        "npm install -g semver@7.7.2 && curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+         git config --global user.name T && git config --global user.email t@t",
+    )
+    .await;
+    sandbox.destroy().await.unwrap();
+
+    hear_from_outside(&fx);
+    let turn = crab.prepare_turn(&request(&fx, "outside")).await.unwrap();
+    let (_spawner, sandbox) = start(&crab, &turn.env).await;
+    for change in ["touch ~/a", "echo x >> ~/.gitconfig", "rm -r ~/.local"] {
+        let refused = bash(&sandbox, &format!("! ({change}) 2>&1")).await;
+        assert!(
+            refused.contains("Read-only file system"),
+            "{change}: {refused}"
+        );
+    }
+    bash(&sandbox, "! npm install -g is-odd@3.0.1 2> /dev/null").await;
+    // What was installed runs, and each tool has a place to write.
+    for (tool, command) in [
+        ("installed", "semver 1.2.3"),
+        ("gh", "gh --version"),
+        (
+            "git",
+            "git init -q . && echo a > a && git add a && git commit -qm A",
+        ),
+        (
+            "npm ci",
+            r#"echo '{"name":"t","version":"1.0.0","dependencies":{"is-odd":"3.0.1"}}' > package.json
+             npm install --package-lock-only && npm ci && test -d node_modules/is-odd"#,
+        ),
+        (
+            "agent-browser",
+            "agent-browser open 'data:text/html,<title>a page</title>' && agent-browser get title | grep 'a page' \
+             && agent-browser screenshot && agent-browser close",
+        ),
+        (
+            "cargo",
+            "cargo init -q --name t . && export CARGO_HOME=/tmp/cargo && cargo add -q itoa && cargo build",
+        ),
+        (
+            "pip",
+            "python3 -m venv v && v/bin/pip install -q six && v/bin/python -c 'import six'",
+        ),
+        (
+            "uv",
+            "export XDG_CACHE_HOME=/tmp/cache && uv venv -q v && uv pip install -q --python v/bin/python six",
+        ),
+    ] {
+        let command = format!("set -e; cd \"$(mktemp -d)\"; {command}");
+        let started = std::time::Instant::now();
+        bash(&sandbox, &command).await;
+        println!("{tool}: {} ms", started.elapsed().as_millis());
     }
     sandbox.destroy().await.unwrap();
 }

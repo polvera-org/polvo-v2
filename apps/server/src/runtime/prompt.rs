@@ -113,7 +113,7 @@ pub fn append_computer(prompt: &mut String, env: &TurnEnvironment) {
         .map(|mount| mount.guest_path.to_string_lossy())
         .collect();
     let leftovers = if has("/tmp") {
-        "/tmp belongs to this chat. It stays between turns and is removed 5 minutes after the last one. \
+        "/tmp belongs to this chat, and no other chat or agent sees it. It stays between turns and is removed 5 minutes after the last one. \
 Everything else is gone after your turn, such as running programs."
     } else {
         "Everything else is gone after your turn, such as /tmp and running programs."
@@ -256,6 +256,12 @@ pub fn append_waiting(prompt: &mut String, files: &[String]) {
 /// For a chat with a message from outside, whose edit of an identity file or a skill is not kept.
 pub fn append_proposes_nothing(prompt: &mut String) {
     add(prompt, text!("proposes-nothing"), &[]);
+}
+
+/// For a chat with a message from outside. In the block, since Claude Code keeps the system prompt
+/// that a chat began with.
+pub fn append_home_is_read_only(prompt: &mut String) {
+    add(prompt, text!("home-read-only"), &[]);
 }
 
 pub fn append_team(prompt: &mut String, team: &[AgentDetail]) {
