@@ -1628,3 +1628,154 @@ async fn a_stop_ends_the_turn_of_a_teammate_also_when_the_chat_is_gone() {
     engine.cancel(&id).await.unwrap();
     assert_eq!(fx.turns_at_work(), 0);
 }
+
+impl Fixture {
+    async fn delete_agent(&self, agent: &str) -> (StatusCode, Value) {
+        let uri = format!("/api/v1/spaces/{}/agents/{agent}", self.space_id);
+        self.http("DELETE", &uri, None).await
+    }
+
+    /// Asserts that a workflow of the chat keeps the agent, and that the agent is still there.
+    async fn is_needed(&self, agent: &str, chat: &ThreadId) {
+        let (status, body) = self.delete_agent(agent).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["error"]["code"], "workflow_run_active");
+        assert_eq!(body["error"]["thread_id"], chat.as_str());
+        assert!(self.has_folder(agent));
+    }
+
+    fn has_folder(&self, agent: &str) -> bool {
+        self.space_dir.join("agents").join(agent).is_dir()
+    }
+
+    /// Ada and Bo, and a chat of Ada, who may ask Bo.
+    fn ada_who_asks_bo(&self) -> ThreadId {
+        self.add_agent("ada", "Ada");
+        self.add_agent("bo", "Bo");
+        let file = self.space_dir.join("agents/ada/agent.yaml");
+        let yaml = std::fs::read_to_string(&file).unwrap();
+        let mut yaml: polvo::spaces::schema::AgentYaml = serde_yaml::from_str(&yaml).unwrap();
+        yaml.delegates = vec!["bo".into()];
+        std::fs::write(&file, serde_yaml::to_string(&yaml).unwrap()).unwrap();
+        let chat = self
+            .storage
+            .create_thread(&self.space_id, &"ada".into(), "Ask Bo");
+        chat.unwrap().id
+    }
+
+    /// Starts a run in the engine, past the checks of `run_workflow`: as a run that was checked
+    /// before the agent was deleted and is saved after it.
+    fn start_unchecked(&self, chat: &ThreadId, steps: Value) -> sandcrab_workflow::RunId {
+        let workflow = serde_json::from_value(json!({ "name": "late", "steps": steps })).unwrap();
+        let engine = self.turns.workflows().unwrap();
+        let started = engine.start(workflow, Value::Null, Some(chat.to_string()));
+        futures_util::FutureExt::now_or_never(started)
+            .unwrap()
+            .unwrap()
+    }
+
+    /// Waits until the run failed, and asserts that no teammate got a chat or a turn.
+    async fn failed_before_a_turn(&self, run: &sandcrab_workflow::RunId, deleted: &str) {
+        let engine = self.turns.workflows().unwrap();
+        let chats = || self.storage.list_threads(&self.space_id).unwrap().len();
+        let before = chats();
+        let failed = || {
+            let run = engine.run(run).unwrap().unwrap();
+            run.state == sandcrab_workflow::RunState::Failed
+        };
+        wait_until(SOON, failed).await;
+        let error = engine.run(run).unwrap().unwrap().steps[0].error.clone();
+        assert_eq!(
+            error.unwrap(),
+            format!("this space has no agent `{deleted}`")
+        );
+        assert_eq!(chats(), before);
+        assert_eq!(self.turns_at_work(), 0);
+    }
+}
+
+#[tokio::test]
+async fn an_agent_stays_while_a_running_workflow_has_a_step_for_it() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.add_agent("bo", "Bo");
+    fx.ended_turn();
+    let steps = json!([
+        step("build", "ada", "Build it.", &[]),
+        step("review", "bo", "Review it.", &["build"]),
+    ]);
+    let run_id = fx.run_workflow("pair", steps, Value::Null);
+    fx.chat_of(0).await;
+    fx.is_needed("ada", &fx.thread_id).await;
+    // Also for a step that has not started.
+    fx.is_needed("bo", &fx.thread_id).await;
+
+    let (status, body) = fx.post(&format!("{run_id}/cancel")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = fx.delete_agent("bo").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!fx.has_folder("bo"));
+}
+
+#[tokio::test]
+async fn a_step_of_a_run_that_starts_after_the_delete_gets_no_turn() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    let (status, body) = fx.delete_agent("ada").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let run = fx.start_unchecked(&fx.thread_id, json!([step("a", "ada", "Go.", &[])]));
+    fx.failed_before_a_turn(&run, "ada").await;
+}
+
+#[tokio::test]
+async fn a_run_from_a_chat_of_a_deleted_agent_gets_no_turn() {
+    let fx = Fixture::new(60_000);
+    let chat = fx.ada_who_asks_bo();
+    let (status, body) = fx.delete_agent("ada").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let run = fx.start_unchecked(&chat, json!([step("a", "bo", "Go.", &[])]));
+    fx.failed_before_a_turn(&run, "ada").await;
+}
+
+/// The run is saved after the delete has looked, and its step starts before the folder is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_that_starts_during_the_delete_gets_no_turn() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    let folder = fx.space_dir.join("agents/ada");
+    let run = fx
+        .storage
+        .unless_a_workflow_needs(&fx.space_id, &"ada".into(), || {
+            let run = fx.start_unchecked(&fx.thread_id, json!([step("a", "ada", "Go.", &[])]));
+            // Long enough for the step to get as far as it can.
+            std::thread::sleep(Duration::from_millis(300));
+            std::fs::remove_dir_all(&folder).unwrap();
+            run
+        });
+    let run = run.unwrap().expect("no run needed the agent yet");
+    fx.failed_before_a_turn(&run, "ada").await;
+}
+
+#[tokio::test]
+async fn an_agent_is_not_taken_out_of_the_space_while_a_running_workflow_needs_it() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.ended_turn();
+    let other = json!({ "root_path": fx.tmp.path().join("other"), "title": "Other" });
+    let (status, other) = fx.http("POST", "/api/v1/spaces", Some(other)).await;
+    assert_eq!(status, StatusCode::OK, "{other}");
+    let other = other["id"].as_str().unwrap();
+    let agent = format!("/api/v1/spaces/{}/agents/ada", fx.space_id);
+    let both = json!({ "space_ids": [fx.space_id, other] });
+    let (status, body) = fx.http("PATCH", &agent, Some(both)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    fx.run_workflow("one", json!([step("a", "ada", "Go.", &[])]), Value::Null);
+
+    let only_other = json!({ "space_ids": [other] });
+    let (status, body) = fx.http("PATCH", &agent, Some(only_other)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "agent_busy");
+    assert!(fx.has_folder("ada"));
+}

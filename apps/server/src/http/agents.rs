@@ -248,7 +248,19 @@ pub async fn delete_agent_handler(
 ) -> ApiResult<Value> {
     blocking(move || {
         let _guard = lock_agent_files(&space.root);
-        let changed = delete_agent_dir(&space.root, &agent_id)?;
+        let changed = state
+            .storage
+            .unless_a_workflow_needs(&space.id, &agent_id, || {
+                delete_agent_dir(&space.root, &agent_id)
+            })
+            .map_err(ApiError::internal)?
+            .map_err(|chat| {
+                ApiError::conflict(
+                    "workflow_run_active",
+                    "A workflow that is still running needs this agent. Stop it first.",
+                )
+                .in_chat(chat)
+            })??;
         unlink_deleted_agent(&state.storage, &space.id, &agent_id);
         let _ = checkpoint_space(
             &space.root,

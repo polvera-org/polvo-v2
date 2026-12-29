@@ -4,6 +4,7 @@ mod as_text;
 mod conversations;
 mod credentials;
 mod delegations;
+mod delete_agent;
 mod delete_thread;
 mod event_rules;
 mod extensions;

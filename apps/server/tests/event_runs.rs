@@ -688,3 +688,32 @@ async fn the_chat_of_an_event_stays_while_its_run_goes_on() {
     let (status, body) = fx.http("DELETE", &uri, None).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 }
+
+/// The owner chose Ada for the event, so its chats are Ada's, and the step is Bo's.
+#[tokio::test]
+async fn an_agent_stays_while_a_workflow_of_its_chat_runs() {
+    let fx = Fixture::new(60_000);
+    fx.add_agent("ada", "Ada");
+    fx.add_agent("bo", "Bo");
+    let file = fx.space_dir.join("agents/ada/agent.yaml");
+    let yaml = std::fs::read_to_string(&file).unwrap();
+    let mut yaml: polvo::spaces::schema::AgentYaml = serde_yaml::from_str(&yaml).unwrap();
+    yaml.delegates = vec!["bo".into()];
+    std::fs::write(&file, serde_yaml::to_string(&yaml).unwrap()).unwrap();
+    let check = json!({ "id": "check", "type": "agent_turn", "with": { "agent": "bo", "task": "Check it." } });
+    let approved = fx.approved(&json!([check]), "ada");
+    let run = workflows::start_from_event(&fx.turns, approved, &mention("E1", "Up?")).unwrap();
+    let chat = fx.chat_of(&run);
+
+    let uri = format!("/api/v1/spaces/{}/agents/ada", fx.space_id);
+    let (status, body) = fx.http("DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "workflow_run_active");
+    assert_eq!(body["error"]["thread_id"], chat.as_str());
+
+    let cancel = format!("/api/v1/spaces/{}/workflows/runs/{run}/cancel", fx.space_id);
+    let (status, body) = fx.http("POST", &cancel, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = fx.http("DELETE", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

@@ -299,7 +299,18 @@ fn revoke_one(storage: &Storage, link: &AgentLink) -> Result<(), ProfileError> {
     }
     let root = PathBuf::from(&rec.root_path);
     let _guard = lock_agent_files(&root);
-    let changed = delete_agent_dir(&root, &link.agent_id)
+    let changed = storage
+        .unless_a_workflow_needs(&link.space_id, &link.agent_id, || {
+            delete_agent_dir(&root, &link.agent_id)
+        })
+        .map_err(|e| ProfileError::Invalid(e.to_string()))?
+        .map_err(|_| {
+            ProfileError::Busy(format!(
+                "Saved here, but the agent stays in {}: a workflow that is still running needs \
+                 it there. Stop it, then save again.",
+                rec.name
+            ))
+        })?
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
     storage
         .unlink_space_agent(&link.space_id, &link.agent_id)

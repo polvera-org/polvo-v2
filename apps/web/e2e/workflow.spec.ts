@@ -151,3 +151,50 @@ test('a chat whose workflow runs is not deleted, and the dialog leads to its Sto
     await polvo.stop()
   }
 })
+
+test('an agent that a running workflow needs is not deleted, and the dialog leads to its Stop', async ({ page }) => {
+  test.setTimeout(60_000)
+  const polvo = await startPolvo(4319, 2_000)
+  try {
+    await page.setViewportSize({ width: 1300, height: 900 })
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+    const space = `${polvo.url}/api/v1/spaces/${spaces[0].id}`
+    const headers = { Origin: polvo.url }
+    const added = await page.request.post(`${space}/agents`, { headers, data: { name: 'Inter', role: 'Helps' } })
+    expect(added.ok()).toBe(true)
+    // A long task, which the scripted agent says back word by word: the step runs until Stop.
+    const task = 'Check every state with care. '.repeat(40)
+    const text = JSON.stringify({ steps: [{ id: 'build', type: 'agent_turn', with: { agent: 'inter', task } }] })
+    const data = { root: 'workflows', path: 'solo.yaml', text }
+    expect((await page.request.post(`${space}/file`, { headers, data })).ok()).toBe(true)
+    await page.reload()
+
+    // The run belongs to the main chat of Polvo, which is not the agent that goes.
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+    await chat.getByRole('textbox', { name: 'Message Polvo' }).fill('run workflow solo: The page')
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    const card = chat.getByLabel('Workflow solo')
+    await expect(card).toContainText('0 of 1 done', { timeout: 20_000 })
+
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Inter', exact: true }).click()
+    await page.getByRole('button', { name: 'Delete agent' }).click()
+    const ask = page.getByRole('dialog', { name: 'Delete Inter?' })
+    await ask.getByRole('button', { name: 'Delete agent' }).click()
+    await expect(ask.getByRole('alert')).toHaveText(
+      'Inter is needed by a workflow that is still running. Stop the workflow first.',
+    )
+    await shots(page, 'workflow-keeps-its-agent')
+
+    await ask.getByRole('button', { name: 'Open conversation' }).click()
+    await expect(ask).toBeHidden()
+    await card.getByRole('button', { name: 'Stop' }).click()
+    await expect(card).toContainText('stopped', { timeout: 20_000 })
+  } finally {
+    await polvo.stop()
+  }
+})

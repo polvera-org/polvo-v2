@@ -24,6 +24,9 @@ pub struct ApiErrorBody {
     pub repair: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_id: Option<RunId>,
+    /// The chat to go to, such as the one where a workflow is stopped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

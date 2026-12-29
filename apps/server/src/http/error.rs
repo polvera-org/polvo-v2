@@ -9,7 +9,7 @@ use crate::spaces::fs::SpaceFsError;
 use crate::spaces::profiles::ProfileError;
 use crate::storage::StorageError;
 use crate::types::{
-    API_VERSION, ApiErrorBody, ApiErrorEnvelope, RetryPolicy, RevisionConflictEnvelope,
+    API_VERSION, ApiErrorBody, ApiErrorEnvelope, RetryPolicy, RevisionConflictEnvelope, ThreadId,
 };
 
 pub type ApiResult<T> = Result<Json<T>, ApiError>;
@@ -18,7 +18,8 @@ pub type ApiResult<T> = Result<Json<T>, ApiError>;
 #[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
-    body: ApiErrorBody,
+    /// Boxed, like `current`: every handler returns this type by value.
+    body: Box<ApiErrorBody>,
     /// The file as it is now, when a save was based on an older one.
     current: Option<Box<CurrentFile>>,
 }
@@ -33,13 +34,14 @@ impl ApiError {
     pub fn new(status: StatusCode, code: &str, message: impl Display, retry: RetryPolicy) -> Self {
         Self {
             status,
-            body: ApiErrorBody {
+            body: Box::new(ApiErrorBody {
                 code: code.to_string(),
                 message: message.to_string(),
                 retry,
                 repair: None,
                 run_id: None,
-            },
+                thread_id: None,
+            }),
             current: None,
         }
     }
@@ -131,6 +133,11 @@ impl ApiError {
         (self.status, format!("{}\n", self.body.message)).into_response()
     }
 
+    pub fn in_chat(mut self, thread_id: ThreadId) -> Self {
+        self.body.thread_id = Some(thread_id);
+        self
+    }
+
     pub fn with_repair(mut self, repair: &str) -> Self {
         self.body.repair = Some(repair.to_string());
         self
@@ -139,7 +146,7 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (v, error) = (API_VERSION, self.body);
+        let (v, error) = (API_VERSION, *self.body);
         match self.current {
             None => (self.status, Json(ApiErrorEnvelope { v, error })).into_response(),
             Some(current) => {

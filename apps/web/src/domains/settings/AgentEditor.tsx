@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRightIcon } from '@phosphor-icons/react'
+import { PolvoApiError } from '../../api'
 import { team, type Agent, type Doc, type Membership, type Open } from '../../shared/model'
 import { MarkdownEditor, Sheet } from '../../shared/Preferences'
 import { SearchSelect } from '../../ui/SearchSelect'
@@ -18,6 +19,7 @@ export function AgentEditor({
   agent,
   update,
   deleteAgent,
+  openChat,
   open,
   current,
   choose,
@@ -29,7 +31,8 @@ export function AgentEditor({
   agents: Agent[]
   agent: Agent
   update: (agent: Agent, access?: string[]) => Promise<boolean>
-  deleteAgent: (id: string) => void
+  deleteAgent: (id: string) => Promise<void>
+  openChat: (thread: string) => void
   open: Open
   current: string
   choose: (section: Section) => void
@@ -139,7 +142,7 @@ export function AgentEditor({
         addSkill={addSkill}
         open={open}
       />
-      <DeleteAgent agent={agent} isMain={isMain} deleteAgent={deleteAgent} />
+      <DeleteAgent agent={agent} isMain={isMain} deleteAgent={deleteAgent} openChat={openChat} />
       <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} saving={saving} failed={failed} cancel={cancel} save={save} />
     </div>
   )
@@ -235,10 +238,12 @@ function DeleteAgent({
   agent,
   isMain,
   deleteAgent,
+  openChat,
 }: {
   agent: Agent
   isMain: boolean
-  deleteAgent: (id: string) => void
+  deleteAgent: (id: string) => Promise<void>
+  openChat: (thread: string) => void
 }) {
   const [confirming, confirm] = useState(false)
   return (
@@ -256,30 +261,87 @@ function DeleteAgent({
         </div>
       </section>
       {confirming && !isMain && (
-        <Sheet title={`Delete ${agent.name}?`} close={() => confirm(false)}>
-          <div className="stack">
-            <p>
-              This removes the agent and its assignments from this space and closes its chats. Shared skills
-              and credentials are kept. This cannot be undone.
-            </p>
-            <footer className="pref-actions">
-              <Button variant="quiet" onClick={() => confirm(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                onClick={() => {
-                  confirm(false)
-                  deleteAgent(agent.id)
-                }}
-              >
-                Delete agent
-              </Button>
-            </footer>
-          </div>
-        </Sheet>
+        <ConfirmDelete
+          agent={agent}
+          deleteAgent={deleteAgent}
+          openChat={openChat}
+          close={() => confirm(false)}
+        />
       )}
     </>
+  )
+}
+
+function ConfirmDelete({
+  agent,
+  deleteAgent,
+  openChat,
+  close,
+}: {
+  agent: Agent
+  deleteAgent: (id: string) => Promise<void>
+  openChat: (thread: string) => void
+  close: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  // The chat of a running workflow that needs the agent. Its Stop is on the card there.
+  const [workflowChat, setWorkflowChat] = useState('')
+
+  async function remove() {
+    setBusy(true)
+    setError('')
+    try {
+      await deleteAgent(agent.id)
+      close()
+    } catch (err) {
+      const needed = err instanceof PolvoApiError && err.mapped.code === 'workflow_run_active'
+      setWorkflowChat((needed && err.mapped.threadId) || '')
+      setError(
+        needed
+          ? `${agent.name} is needed by a workflow that is still running. Stop the workflow first.`
+          : err instanceof Error
+            ? err.message
+            : 'Could not delete the agent.',
+      )
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet title={`Delete ${agent.name}?`} close={close}>
+      <div className="stack">
+        <p>
+          This removes the agent and its assignments from this space and closes its chats. Shared skills
+          and credentials are kept. This cannot be undone.
+        </p>
+        {error && (
+          <p className="pv-error" role="alert">
+            {error}
+          </p>
+        )}
+        <footer className="pref-actions">
+          <Button variant="quiet" onClick={close}>
+            Cancel
+          </Button>
+          {workflowChat ? (
+            <Button
+              variant="primary"
+              onClick={() => {
+                close()
+                openChat(workflowChat)
+              }}
+            >
+              Open conversation
+            </Button>
+          ) : (
+            <Button variant="danger" disabled={busy} onClick={() => void remove()}>
+              Delete agent
+            </Button>
+          )}
+        </footer>
+      </div>
+    </Sheet>
   )
 }
 

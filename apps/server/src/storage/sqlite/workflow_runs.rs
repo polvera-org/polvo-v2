@@ -1,7 +1,7 @@
 //! What Polvo's transactions ask about the workflow runs that have not ended. The tables are the
 //! engine's own and are only read here. A server that runs no workflows has none.
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::types::{AgentId, SpaceId, ThreadId};
 
@@ -23,25 +23,35 @@ pub(super) fn has_running_workflow(
     )
 }
 
-/// Whether a workflow that has not ended has a step for the agent.
-pub(super) fn has_workflow_step(
+/// The chat of the oldest workflow that has not ended and has a step for the agent, or, with
+/// `or_in_its_chats`, that belongs to one of the agent's chats. Its Stop is there.
+pub(super) fn chat_of_workflow_with(
     conn: &Connection,
     space_id: &SpaceId,
     agent_id: &AgentId,
-) -> rusqlite::Result<bool> {
+    or_in_its_chats: bool,
+) -> rusqlite::Result<Option<ThreadId>> {
     if !has_engine(conn)? {
-        return Ok(false);
+        return Ok(None);
     }
+    let plain = agent_id.without_space(space_id);
     conn.query_row(
-        "SELECT EXISTS (
-            SELECT 1 FROM workflow_runs r
-            JOIN threads t ON r.origin IN (t.id, 'event:' || t.id)
-            WHERE r.state = 'running' AND t.space_id = ?1 AND EXISTS (
+        "SELECT t.id FROM workflow_runs r
+         JOIN threads t ON r.origin IN (t.id, 'event:' || t.id)
+         WHERE r.state = 'running' AND t.space_id = ?1
+           AND (?4 AND t.agent_id IN (?2, ?3) OR EXISTS (
                 SELECT 1 FROM json_each(r.definition_json, '$.steps') step
-                WHERE json_extract(step.value, '$.with.agent') = ?2))",
-        params![space_id, agent_id],
+                WHERE json_extract(step.value, '$.with.agent') = ?2))
+         ORDER BY r.rowid LIMIT 1",
+        params![
+            space_id,
+            plain,
+            format!("{space_id}:{plain}"),
+            or_in_its_chats
+        ],
         |row| row.get(0),
     )
+    .optional()
 }
 
 fn has_engine(conn: &Connection) -> rusqlite::Result<bool> {

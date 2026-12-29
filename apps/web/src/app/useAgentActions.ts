@@ -66,8 +66,8 @@ export function useAgentActions({
 
   async function removeAgent(id: string) {
     if (id === mainId) return
-    await deleteAgentApi(spaceId, id)
-    await refresh()
+    // Also after a refusal: it names a chat that an event may just have made.
+    await deleteAgentApi(spaceId, id).finally(refresh)
   }
 
   return { memberships, update, makeMain, addAgent, removeAgent }
