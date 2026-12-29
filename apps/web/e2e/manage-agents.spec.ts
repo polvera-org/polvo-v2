@@ -279,11 +279,11 @@ test.describe.serial('Managing agents', () => {
       route.request().method() === 'DELETE' ? route.fulfill({ status: 500, body: '{}' }) : route.fallback(),
     )
     await page.getByRole('button', { name: 'Delete agent' }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Delete agent' }).click()
-    await expect(page.locator('.app-failure')).toBeVisible()
+    const ask = page.getByRole('dialog')
+    await ask.getByRole('button', { name: 'Delete agent' }).click()
+    await expect(ask.getByRole('alert')).toBeVisible()
+    await ask.getByRole('button', { name: 'Cancel' }).click()
     await expect(row(page, 'Scout')).toBeVisible()
-    await page.getByRole('button', { name: 'Dismiss' }).click()
-    await expect(page.locator('.app-failure')).toHaveCount(0)
     await page.unroute('**/api/v1/**/agents/**')
   })
 

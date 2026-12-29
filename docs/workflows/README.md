@@ -20,6 +20,7 @@ The file format, the states and the `condition` step are Sandcrab's: see `docs/w
 - A turn that fails, is stopped or is cut off by a restart of the server fails the step. `retry` in the file tries it again, in a new chat; so does Retry on the card. A turn in which an action ran is not tried again by `retry`, because the action may already have had its effect: the step fails and says so, and Retry on the card is yours to decide. The same goes when Polvo cannot read how the turn ended.
 - Stop on the card stops the running steps and waits until their turns have ended. Until then the card says "stopping…" and offers no Retry.
 - A chat cannot be deleted while a workflow of it runs or waits for a place: stop the workflow first.
+- Nor can an agent, while a running workflow has a step for it, also one that is done, or belongs to one of its chats. That holds too for taking it out of a space under **Space access**.
 - A space runs at most five teammates' turns at once, delegations included. A step over the limit waits for a place.
 - A text with `: ` in it must be in quotes or in a block (`task: >-`), as in the example.
 

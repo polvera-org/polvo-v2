@@ -7,6 +7,7 @@ export interface MappedApiError {
   retry: RetryPolicy
   repair?: string
   runId?: string
+  threadId?: string
   status?: number
 }
 
@@ -63,6 +64,7 @@ export function mapApiErrorBody(body: ApiErrorBody, status?: number): MappedApiE
     retry,
     repair: body.repair ?? DEFAULT_REPAIR[body.code],
     runId: body.run_id,
+    threadId: body.thread_id,
     status,
   }
 }

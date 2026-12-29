@@ -10,6 +10,8 @@ export interface ApiErrorBody {
   retry: RetryPolicy
   repair?: string
   run_id?: string
+  /** The chat to go to, such as the one where a workflow is stopped. */
+  thread_id?: string
 }
 
 export interface ApiErrorEnvelope {

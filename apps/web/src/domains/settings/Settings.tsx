@@ -47,7 +47,9 @@ export type SettingsProps = {
   update: (agent: Agent, access?: string[]) => Promise<boolean>
   memberships: (agent: Agent) => Membership[]
   makeMain: (id: string) => void
-  deleteAgent: (id: string) => void
+  /** Rejects when the server keeps the agent. */
+  deleteAgent: (id: string) => Promise<void>
+  openChat: (thread: string) => void
   space: string
   rename: (name: string) => void
   theme: Theme
@@ -147,6 +149,7 @@ export function Settings(props: SettingsProps) {
                   agent={agent}
                   agents={agents}
                   deleteAgent={props.deleteAgent}
+                  openChat={props.openChat}
                   current={current}
                   spaces={props.memberships(agent)}
                   update={update}

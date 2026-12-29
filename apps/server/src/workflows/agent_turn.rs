@@ -126,11 +126,30 @@ impl AgentTurn {
             bail!(error);
         }
         let with = AgentTurnWith::read(&ctx.step).map_err(Error::msg)?;
+        // Before the turn, and outside `may_have_acted`: there is no turn that could have acted.
+        if let Some(agent) = self.missing_agent(ctx, &with)? {
+            // Deleted, or renamed since the run started: its steps have the old id.
+            bail!("this space has no agent `{agent}`");
+        }
         let (outcome, text) = self.end_of_turn(ctx, &with).await.map_err(may_have_acted)?;
         match outcome {
             RunOutcome::Succeeded => Ok(StepOutcome::Done(text)),
             _ => bail!("{}: {text}", outcome.as_str()),
         }
+    }
+
+    /// An agent that the step's turn needs and that the space does not have. A chat that is gone is for
+    /// `end_of_turn` to say.
+    fn missing_agent(&self, ctx: &StepContext, with: &AgentTurnWith) -> Result<Option<AgentId>> {
+        let storage = &self.turns.storage;
+        let Some((space_id, chat)) = origin_of(storage, ctx.origin.as_deref())? else {
+            return Ok(None);
+        };
+        let teammate = match with {
+            AgentTurnWith::Teammate { agent, .. } => Some(agent),
+            AgentTurnWith::Origin { .. } => None,
+        };
+        storage.missing_agent_of_step(&space_id, &chat, teammate)
     }
 
     /// Starts the step's turn, or finds the one that this key started, and waits for its end:

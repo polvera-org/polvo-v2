@@ -6,7 +6,7 @@ use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
 use tracing::warn;
 
-use super::workflow_runs::has_workflow_step;
+use super::workflow_runs::chat_of_workflow_with;
 use super::{Storage, ensure_agent_row, now_rfc3339, resolve_agent_row};
 use crate::types::{AgentId, SpaceId};
 
@@ -124,7 +124,7 @@ fn busy_with(
     let has_turn = exists(
         "SELECT 1 FROM runs WHERE space_id = ?1 AND agent_id IN (?2, ?3) AND outcome IS NULL",
     )?;
-    if has_turn || has_workflow_step(conn, space_id, agent_id)? {
+    if has_turn || chat_of_workflow_with(conn, space_id, agent_id, false)?.is_some() {
         return Ok(Some(AgentBusy::Working));
     }
     let has_proposal = exists(

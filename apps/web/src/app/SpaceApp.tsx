@@ -3,6 +3,7 @@ import { PlusIcon, UsersIcon, XIcon } from '@phosphor-icons/react'
 import { Automations } from '../domains/automations/Automations'
 import { BackendContext } from '../domains/backend/BackendProvider'
 import { FilesContext } from '../domains/chat/filesContext'
+import { chatsFromThreads } from '../domains/chat/chatsFromThreads'
 import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
 import { Overview } from '../domains/overview/Overview'
@@ -156,7 +157,13 @@ export function SpaceApp({
     memberships,
     update: (agent: Agent, access?: string[]) => run(update(agent, access)),
     makeMain: (id: string) => run(makeMain(id)),
-    deleteAgent: (id: string) => run(removeAgent(id).then(() => setAgentId(''))),
+    deleteAgent: (id: string) => removeAgent(id).then(() => setAgentId('')),
+    openChat: (thread: string) => {
+      // As the page lists it: the main chat of an agent goes by `main`, not by its id.
+      const threads = backend.space?.threads.filter((t) => t.id === thread) ?? []
+      const [chat] = chatsFromThreads(current, threads, [])
+      if (chat) open({ kind: 'chat', id: chat.agent, thread: chat.thread })
+    },
   }
   const fresh = (id: string) => open({ kind: 'chat', id }, false, true)
   const createAgent = () => setModal('New agent')
