@@ -318,7 +318,10 @@ async fn the_tmp_of_a_chat_stays_until_5_minutes_after_its_last_turn() {
     let tmp = data_dir.join("tmp").join(thread.as_str());
     let mounted = ("/tmp".into(), tmp.canonicalize().unwrap());
     assert!(mounts.contains(&mounted), "{mounts:?}");
-    assert!(prompt.contains("/tmp belongs to this chat"), "{prompt}");
+    assert!(
+        prompt.contains("/tmp belongs to this chat, and no other chat or agent sees it"),
+        "{prompt}"
+    );
     std::fs::write(tmp.join("shot.png"), "png").unwrap();
 
     // Its turn runs, then has just ended.

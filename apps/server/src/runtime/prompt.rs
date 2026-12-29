@@ -113,7 +113,7 @@ pub fn append_computer(prompt: &mut String, env: &TurnEnvironment) {
         .map(|mount| mount.guest_path.to_string_lossy())
         .collect();
     let leftovers = if has("/tmp") {
-        "/tmp belongs to this chat. It stays between turns and is removed 5 minutes after the last one. \
+        "/tmp belongs to this chat, and no other chat or agent sees it. It stays between turns and is removed 5 minutes after the last one. \
 Everything else is gone after your turn, such as running programs."
     } else {
         "Everything else is gone after your turn, such as /tmp and running programs."
