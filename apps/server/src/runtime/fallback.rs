@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::sync::mpsc;
 
-use super::acp::{NETWORK_OFF, SIGN_IN_ENDED};
+use super::acp::{ANTIGRAVITY_NOT_SUPPORTED, NETWORK_OFF, SIGN_IN_ENDED};
 use super::{Runtime, RuntimeEvent, Steered, TurnRequest};
 use crate::spaces::schema::load_and_validate_space;
 use crate::storage::Storage;
@@ -91,8 +91,11 @@ async fn try_model(
                 .await;
             return true;
         }
-        let repeats =
-            error.is_limit() || matches!(error.code.as_str(), NETWORK_OFF | SIGN_IN_ENDED);
+        let repeats = error.is_limit()
+            || matches!(
+                error.code.as_str(),
+                ANTIGRAVITY_NOT_SUPPORTED | NETWORK_OFF | SIGN_IN_ENDED
+            );
         // Once an attempt reached the agent, the turn did. An error from before the message would say
         // that it did not, and the next turn would bring the message again.
         let reached = (last_error.as_ref()).is_some_and(|last| !last.is_before_the_message());

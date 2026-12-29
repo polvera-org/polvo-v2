@@ -207,6 +207,7 @@ impl RunError {
             self.code.as_str(),
             "invalid_space"
                 | "network_off"
+                | "antigravity_not_supported"
                 | "sandbox_unavailable"
                 | "session_open_failed"
                 | "engine_stopped"

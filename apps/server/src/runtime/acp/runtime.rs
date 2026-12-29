@@ -32,6 +32,8 @@ use crate::vendor::{GUEST_TOOLS, tools_root};
 
 /// The error of a turn whose harness needs the network, in a space that has it off.
 pub const NETWORK_OFF: &str = "network_off";
+/// The error of a turn on Antigravity in a chat with a message from outside.
+pub const ANTIGRAVITY_NOT_SUPPORTED: &str = "antigravity_not_supported";
 const MCP_SCRIPT: &str = "polvo_mcp.py";
 
 #[derive(Clone)]
@@ -195,6 +197,12 @@ impl AcpRuntime {
                     .unwrap_or_else(|| agent_harness(root, &req.space_id, &req.agent_id))
             })
             .unwrap_or_else(|| "crab".to_string());
+        if harness == "antigravity" && prepared.env.outside_chat.is_some() {
+            return Err(RunError {
+                code: ANTIGRAVITY_NOT_SUPPORTED.to_string(),
+                message: "This chat has messages from outside Polvo, or was started by a schedule or a finished task. Antigravity is not supported in such chats for now. Choose another model for the agent.".to_string(),
+            });
+        }
         let model = vendor_model(&harness, &prepared.chosen_model);
         let tools = attach_run_tools(self.crab.services(), req, prepared, cancel).await;
         let mut system_prompt = prepared.system_prompt.clone();
