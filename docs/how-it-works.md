@@ -156,7 +156,7 @@ A thread runs one turn at a time. A message sent during a turn waits on the serv
 
 Polvo commits to the space repository when it saves a change there, for example a file edit in the app or a new memory. Each commit holds only the changed paths. Agents edit wiki notes and tasks as files. After each turn, Polvo commits what changed in `wiki/`, `tasks/` and `workflows/`. It leaves out a Git repository inside them, because Git would run commands that its config names. A wiki search first looks whether a note was added, changed or removed, by whoever and however, and only then builds its index again.
 
-An agent works on a copy of its own folder and its assigned skills, at `/workspace/self`. On the host that is `workcopies/<run id>-<random>/self` in the data directory, with an untouched copy in `base/`. After the turn, Polvo compares the two and saves the difference:
+An agent works on a copy of its own folder and its assigned skills, at `/workspace/self`. It is saved into that folder when the turn ends, so an agent is not deleted, or taken out of a space, while a turn of it runs. On the host that is `workcopies/<run id>-<random>/self` in the data directory, with an untouched copy in `base/`. After the turn, Polvo compares the two and saves the difference:
 
 - Memory is saved, and merged if the file also changed elsewhere. Lines that several chats add to the log of a day are all kept. The chat shows which memory files were saved or deleted, but not each addition to the log.
 - A new folder in `skills/` with a `SKILL.md` joins the catalog and is assigned to the agent. An edited skill is saved to the catalog, for every agent that has it. A deleted one is only unassigned.

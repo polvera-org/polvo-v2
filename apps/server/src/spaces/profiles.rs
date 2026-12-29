@@ -7,10 +7,10 @@ use crate::spaces::create_agent::record_main_delegation;
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
 use crate::spaces::schema::{
-    AgentYaml, atomic_write, delete_agent_dir, load_and_validate_space, sha256_hex,
+    AgentYaml, atomic_write, load_and_validate_space, remove_agent_yaml, sha256_hex,
     stage_and_publish_agent,
 };
-use crate::storage::{AgentBusy, Storage};
+use crate::storage::{AgentBusy, AgentInUse, Storage};
 use crate::types::{AgentDetail, AgentMembership, AgentMembershipGroup, CreateAgentRequest};
 use crate::types::{AgentId, AgentLink, SpaceId, SpaceRecord};
 
@@ -165,14 +165,16 @@ pub fn propagate_identity(
     let links = storage
         .list_profile_links(&profile_id)
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
+    // A space that cannot take the change now does not hold back the others.
+    let mut result = Ok(());
     for link in links {
         if link.space_id == *space_id && link.agent_id == *agent_id {
             let _ = storage.update_link_revision(&link.space_id, &link.agent_id, &next_rev);
             continue;
         }
-        propagate_one(storage, &link, &source, &next_rev)?;
+        result = result.and(propagate_one(storage, &link, &source, &next_rev));
     }
-    Ok(())
+    result
 }
 
 pub fn unlink_deleted_agent(storage: &Storage, space_id: &SpaceId, agent_id: &AgentId) {
@@ -300,17 +302,24 @@ fn revoke_one(storage: &Storage, link: &AgentLink) -> Result<(), ProfileError> {
     let root = PathBuf::from(&rec.root_path);
     let _guard = lock_agent_files(&root);
     let changed = storage
-        .unless_a_workflow_needs(&link.space_id, &link.agent_id, || {
-            delete_agent_dir(&root, &link.agent_id)
+        .unless_in_use(&link.space_id, &link.agent_id, || {
+            remove_agent_yaml(&root, &link.agent_id)
         })
         .map_err(|e| ProfileError::Invalid(e.to_string()))?
-        .map_err(|_| {
+        .map_err(|why| {
+            let why = match why {
+                AgentInUse::Workflow(_) => {
+                    "a workflow that is still running needs it there. Stop it, then save again."
+                }
+                AgentInUse::Turn(_) => "it is working there. Save again when it is done.",
+            };
             ProfileError::Busy(format!(
-                "Saved here, but the agent stays in {}: a workflow that is still running needs \
-                 it there. Stop it, then save again.",
+                "Saved here, but the agent stays in {}: {why}",
                 rec.name
             ))
         })?
+        .map_err(|e| ProfileError::Invalid(e.to_string()))?;
+    std::fs::remove_dir_all(root.join("agents").join(link.agent_id.as_str()))
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
     storage
         .unlink_space_agent(&link.space_id, &link.agent_id)

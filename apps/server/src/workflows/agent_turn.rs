@@ -126,8 +126,8 @@ impl AgentTurn {
             bail!(error);
         }
         let with = AgentTurnWith::read(&ctx.step).map_err(Error::msg)?;
-        // Before the turn, and outside `may_have_acted`: there is no turn that could have acted.
-        if let Some(agent) = self.missing_agent(ctx, &with)? {
+        // Before the turn. A failed look can follow a restart, whose turn may have acted.
+        if let Some(agent) = self.missing_agent(ctx, &with).map_err(may_have_acted)? {
             // Deleted, or renamed since the run started: its steps have the old id.
             bail!("this space has no agent `{agent}`");
         }
