@@ -287,6 +287,31 @@ test.describe.serial('Managing agents', () => {
     await page.unroute('**/api/v1/**/agents/**')
   })
 
+  test('a delete that is refused after the page moved on still says why', async () => {
+    let refuse = () => {}
+    const held = new Promise<void>((resolve) => (refuse = resolve))
+    await page.route('**/api/v1/**/agents/**', async (route) => {
+      if (route.request().method() !== 'DELETE') return route.fallback()
+      await held
+      await route.fulfill({
+        status: 409,
+        json: { v: 1, error: { code: 'agent_busy', message: 'This agent is working.', retry: 'never' } },
+      })
+    })
+    await page.getByRole('button', { name: 'Delete agent' }).click()
+    const ask = page.getByRole('dialog')
+    await ask.getByRole('button', { name: 'Delete agent' }).click()
+    await ask.getByRole('button', { name: 'Cancel' }).click()
+    await row(page, 'Pixel').click()
+    refuse()
+    const why = page.getByRole('alert').filter({ hasText: 'Scout is working. Delete it when it is done.' })
+    await expect(why).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await why.getByRole('button', { name: 'Dismiss' }).click()
+    await page.unroute('**/api/v1/**/agents/**')
+    await row(page, 'Scout').click()
+  })
+
   test('an agent whose settings did not load is not saved over', async () => {
     const detail = `**/api/v1/spaces/${space}`
     const agents = async () => (await (await page.request.get(`${polvo.url}/api/v1/spaces/${space}`)).json()).agents

@@ -49,6 +49,7 @@ export type SettingsProps = {
   makeMain: (id: string) => void
   /** Rejects when the server keeps the agent. */
   deleteAgent: (id: string) => Promise<void>
+  fail: (message: string) => void
   openChat: (thread: string) => void
   space: string
   rename: (name: string) => void
@@ -149,6 +150,7 @@ export function Settings(props: SettingsProps) {
                   agent={agent}
                   agents={agents}
                   deleteAgent={props.deleteAgent}
+                  fail={props.fail}
                   openChat={props.openChat}
                   current={current}
                   spaces={props.memberships(agent)}
