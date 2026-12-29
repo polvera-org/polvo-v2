@@ -673,7 +673,7 @@ async fn an_agent_of_another_space_follows_under_a_name_that_is_free_there() {
     let (status, answer) = fx.patch("nexo", named("Vero")).await;
     assert_eq!(status, StatusCode::CONFLICT, "{answer}");
     assert_eq!(answer["error"]["code"], "agent_busy");
-    let why = "Saved here. In Two it is working, so save again later.";
+    let why = "Saved here. Two is not updated: it is working there. Save again later.";
     assert_eq!(answer["error"]["message"], why);
     assert_eq!(fx.folders(), ["polvo", "vero"]);
     assert_eq!(in_two("nexo-2")["name"], "Nexo 2");

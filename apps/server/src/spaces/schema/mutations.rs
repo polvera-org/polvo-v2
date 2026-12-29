@@ -323,6 +323,18 @@ pub fn remove_agent_yaml(
     Ok(changed)
 }
 
+/// The second half of a delete. The agent is gone already, so what cannot be removed stays, is
+/// logged and does not stop the delete.
+pub fn remove_agent_folder(root: &Path, agent_id: &AgentId) {
+    let folder = root.join("agents").join(agent_id.as_str());
+    if let Err(err) = std::fs::remove_dir_all(&folder)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        let folder = folder.display();
+        tracing::warn!(%folder, error = %err, "a deleted agent left files behind");
+    }
+}
+
 /// Puts another id in the place of an agent's id, or takes the id out.
 pub(crate) fn replace_id(ids: &mut Vec<AgentId>, from: &AgentId, to: Option<&AgentId>) {
     if let Some(to) = to
