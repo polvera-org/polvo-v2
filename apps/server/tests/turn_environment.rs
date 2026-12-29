@@ -1059,6 +1059,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
             mcp_servers: &json!([]),
             run_id: &req.run_id,
             steers: &Default::default(),
+            token: None,
         };
         let (sink, _events) = tokio::sync::mpsc::channel(64);
         let mut output = TurnOutput::new(&req, "claude", "test", &sink);

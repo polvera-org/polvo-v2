@@ -35,5 +35,8 @@ pub async fn run_host_turn(
         String::from_utf8_lossy(&bytes).into_owned()
     });
     let result = run_stdio_turn(stdin, stdout, turn, cancel, output).await;
-    explain_exit(result, async { errors.await.unwrap_or_default() }).await
+    explain_exit(result, turn.token, async {
+        errors.await.unwrap_or_default()
+    })
+    .await
 }

@@ -1,3 +1,4 @@
+use std::future::{IntoFuture, pending};
 use std::io::{self, IsTerminal};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -14,6 +15,7 @@ use polvo::config::{
     sandbox_limits,
 };
 use polvo::http::{AppState, build_router};
+use polvo::oauth::finish_renewal;
 use polvo::proposals::save_leftover_copies;
 use polvo::runtime::crab::CrabRuntimeServices;
 use polvo::runtime::{
@@ -24,6 +26,7 @@ use polvo::spaces::push::pushes_folder;
 use polvo::spaces::task_changes::note_tasks_of_space;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use tokio::net::TcpListener;
+use tokio::signal::unix::{SignalKind, signal};
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 use url::Url;
@@ -306,15 +309,20 @@ async fn serve(config: Config, launched_bare: bool) -> Result<()> {
         open_browser(&open_url);
     }
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            shutdown_signal().await;
-            event_streams.close();
-        })
-        .await
-        .context("server error")?;
-
-    Ok(())
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        event_streams.close();
+    });
+    let served = tokio::select! {
+        served = server.into_future() => Some(served),
+        () = told_to_terminate() => None,
+    };
+    finish_renewal().await;
+    match served {
+        Some(served) => served.context("server error"),
+        // A service manager waits for this, so requests and turns that still run are cut off.
+        None => std::process::exit(0),
+    }
 }
 
 fn should_open_browser(config: &Config, launched_bare: bool) -> bool {
@@ -352,4 +360,12 @@ fn open_browser(url: &str) {
 async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
     info!("shutdown signal received");
+}
+
+/// How a service manager stops a program.
+async fn told_to_terminate() {
+    let Ok(mut terminate) = signal(SignalKind::terminate()) else {
+        return pending().await;
+    };
+    terminate.recv().await;
 }

@@ -18,6 +18,11 @@ const RENEWED_WHEN_LEFT: TimeDelta = TimeDelta::minutes(5);
 const RENEWAL_LIMIT: Duration = Duration::from_secs(2 * 60);
 /// How long another process of Claude Code may take to save the token that it is renewing.
 const OTHER_RENEWAL_LIMIT: Duration = Duration::from_secs(30);
+/// How long Polvo waits for a renewal before it leaves. launchd gives a program 20.
+const LEAVING_LIMIT: Duration = Duration::from_secs(15);
+
+/// Turns that start together wait here, and find the token that the first one renewed.
+static RENEWING: Mutex<()> = Mutex::const_new(());
 
 /// It has no `Debug`, so that no log shows it.
 #[derive(Clone, PartialEq, Eq)]
@@ -30,6 +35,16 @@ impl ClaudeToken {
 
     pub fn hide_in(&self, text: &str) -> String {
         text.replace(&self.0, "…")
+    }
+
+    /// The same for the last part of a longer text, which can start in the middle of the token.
+    pub fn hide_in_end(&self, text: &str) -> String {
+        let text = self.hide_in(text);
+        let mut pieces = (1..self.0.len()).filter_map(|at| self.0.get(at..));
+        match pieces.find_map(|piece| text.strip_prefix(piece)) {
+            Some(rest) => format!("…{rest}"),
+            None => text,
+        }
     }
 }
 
@@ -64,8 +79,6 @@ pub async fn claude_token(data_dir: &Path) -> Result<ClaudeToken> {
 }
 
 async fn current_or_renewed(data_dir: &Path) -> Result<ClaudeToken> {
-    // Turns that start together wait here, and find the token that the first one renewed.
-    static RENEWING: Mutex<()> = Mutex::const_new(());
     let _renewing = RENEWING.lock().await;
     if let Some(login) = Login::read(data_dir)
         && login.lasts(RENEWED_WHEN_LEFT)
@@ -83,6 +96,14 @@ async fn current_or_renewed(data_dir: &Path) -> Result<ClaudeToken> {
         }
     }
     bail!(SIGN_IN_ENDED_TEXT)
+}
+
+/// Waits for a renewal that runs, and lets no other begin. Call it only before Polvo leaves.
+pub async fn finish_renewal() {
+    match timeout(LEAVING_LIMIT, RENEWING.lock()).await {
+        Ok(renewing) => std::mem::forget(renewing),
+        Err(_) => warn!("Polvo leaves while the sign-in of Claude Code is being renewed"),
+    }
 }
 
 pub const SIGN_IN_ENDED_TEXT: &str = "The sign-in of Claude Code ended and could not be renewed. Try again in a minute. If that does not help, open Settings → Credentials and sign in to Claude Code again.";
