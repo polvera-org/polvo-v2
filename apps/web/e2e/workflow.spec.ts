@@ -198,3 +198,58 @@ test('an agent that a running workflow needs is not deleted, and the dialog lead
     await polvo.stop()
   }
 })
+
+test('an agent at work is not deleted, and the refusal also reaches a dialog that was closed', async ({ page }) => {
+  test.setTimeout(60_000)
+  const polvo = await startPolvo(4320, 2_000)
+  try {
+    await page.setViewportSize({ width: 1300, height: 900 })
+    await signIn(page, polvo)
+    await skipOnboarding(page)
+    const { spaces } = await (await page.request.get(`${polvo.url}/api/v1/spaces`)).json()
+    const space = `${polvo.url}/api/v1/spaces/${spaces[0].id}`
+    const headers = { Origin: polvo.url }
+    const added = await page.request.post(`${space}/agents`, { headers, data: { name: 'Inter', role: 'Helps' } })
+    expect(added.ok()).toBe(true)
+    await page.reload()
+
+    // A long message, which the scripted agent says back word by word: the turn runs until Stop.
+    await page.getByRole('button', { name: 'Idle Inter Helps' }).click()
+    const chat = page.getByRole('region', { name: 'Chat with Inter' })
+    await expect(chat).toHaveAttribute('data-status', 'connected', { timeout: 10_000 })
+    await chat.getByRole('textbox', { name: 'Message Inter' }).fill('Check every state with care. '.repeat(40))
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    await expect(chat.getByRole('button', { name: 'Stop' })).toBeVisible()
+
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('button', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Inter', exact: true }).click()
+    // The answer is held back, so that the dialog is closed before it comes.
+    let answer = () => {}
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    await page.route('**/agents/*', async (route) => {
+      if (route.request().method() === 'DELETE') await held
+      await route.continue()
+    })
+    await page.getByRole('button', { name: 'Delete agent' }).click()
+    const ask = page.getByRole('dialog', { name: 'Delete Inter?' })
+    await ask.getByRole('button', { name: 'Delete agent' }).click()
+    await page.keyboard.press('Escape')
+    await expect(ask).toBeHidden()
+    answer()
+    await expect(ask.getByRole('alert')).toHaveText('Inter is working. Delete it when it is done.')
+    await shots(page, 'turn-keeps-its-agent')
+
+    // Closed and asked again, it starts over.
+    await ask.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('button', { name: 'Delete agent' }).click()
+    await expect(ask.getByRole('alert')).toHaveCount(0)
+    await ask.getByRole('button', { name: 'Delete agent' }).click()
+    await ask.getByRole('button', { name: 'Open conversation' }).click()
+    await expect(ask).toBeHidden()
+    await chat.getByRole('button', { name: 'Stop' }).click()
+    await expect(chat.getByRole('button', { name: 'Stop' })).toHaveCount(0, { timeout: 20_000 })
+  } finally {
+    await polvo.stop()
+  }
+})

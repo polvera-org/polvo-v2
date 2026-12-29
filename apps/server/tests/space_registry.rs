@@ -7,7 +7,7 @@ use polvo::spaces::git::{
     initialize_ordinary_folder_history, read_git_history,
 };
 use polvo::spaces::schema::{
-    bootstrap_space, delete_agent_dir, load_and_validate_space, promote_main_agent,
+    bootstrap_space, load_and_validate_space, promote_main_agent, remove_agent_yaml,
     stage_and_publish_agent,
 };
 use polvo::spaces::snapshot::build_launch_snapshot;
@@ -49,7 +49,7 @@ fn main_agent_protection_promotion_and_deterministic_repair() {
     bootstrap_space(&space_dir, "Main Test").unwrap();
 
     // Cannot delete main agent
-    let err = delete_agent_dir(&space_dir, &"polvo".into()).unwrap_err();
+    let err = remove_agent_yaml(&space_dir, &"polvo".into()).unwrap_err();
     assert!(matches!(err, SpaceFsError::MainAgentProtected));
 
     // Create specialist and promote it
@@ -77,10 +77,10 @@ fn main_agent_protection_promotion_and_deterministic_repair() {
 
     // Now ada is protected and former main polvo can be deleted
     assert!(matches!(
-        delete_agent_dir(&space_dir, &"ada".into()),
+        remove_agent_yaml(&space_dir, &"ada".into()),
         Err(SpaceFsError::MainAgentProtected)
     ));
-    delete_agent_dir(&space_dir, &"polvo".into()).unwrap();
+    remove_agent_yaml(&space_dir, &"polvo".into()).unwrap();
 
     // Corrupt main_agent reference -> deterministic repair picks first valid agent (ada)
     let sy_path = space_dir.join("space.yaml");

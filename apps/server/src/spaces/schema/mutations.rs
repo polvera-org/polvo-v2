@@ -291,9 +291,9 @@ fn character_from_seed(seed: &str) -> (String, String) {
     )
 }
 
-/// Delete a non-main agent directory and take the agent off every `delegates` list; strictly rejects
-/// deleting the current `main_agent`. Returns the paths in the space that changed.
-pub fn delete_agent_dir(
+/// The first half of a delete, which is quick: without its `agent.yaml` the folder is no agent. The
+/// caller removes the folder next. Returns the paths that change.
+pub fn remove_agent_yaml(
     root: &Path,
     agent_id: &AgentId,
 ) -> std::result::Result<Vec<String>, SpaceFsError> {
@@ -314,7 +314,11 @@ pub fn delete_agent_dir(
     // The lists go first: if one cannot be written, the agent is still there to delete again.
     let mut changed = Vec::new();
     replace_in_delegates(root, agent_id, None, &mut changed)?;
-    std::fs::remove_dir_all(&agent_dir)?;
+    match std::fs::remove_file(agent_dir.join("agent.yaml")) {
+        // A delete that was cut short left the rest of the folder.
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err.into()),
+        _ => {}
+    }
     changed.push(format!("agents/{agent_id}"));
     Ok(changed)
 }

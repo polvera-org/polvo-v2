@@ -13,10 +13,10 @@ use crate::spaces::profiles::{
     apply_space_access, attach_profile_ids, propagate_identity, unlink_deleted_agent,
 };
 use crate::spaces::schema::{
-    AgentYaml, delete_agent_dir, load_and_validate_space, normalize_harness, sha256_hex,
+    AgentYaml, load_and_validate_space, normalize_harness, remove_agent_yaml, sha256_hex,
     stage_and_publish_agent,
 };
-use crate::storage::AgentBusy;
+use crate::storage::{AgentBusy, AgentInUse};
 use crate::types::{
     API_VERSION, AgentDetail, AgentId, CreateAgentRequest, EventEnvelope, SpaceId,
     UpdateAgentRequest,
@@ -190,10 +190,12 @@ pub async fn update_agent_handler(
         // An event may have waited for a workflow that now names the new id.
         state.turns.events_due.notify_one();
 
-        if let Some(ids) = space_ids {
-            apply_space_access(&state.storage, &space.id, &agent_id, &ids)?;
-        }
-        propagate_identity(&state.storage, &space.id, &agent_id)?;
+        let access = space_ids.map_or(Ok(()), |ids| {
+            apply_space_access(&state.storage, &space.id, &agent_id, &ids)
+        });
+        // Also after a refusal: the spaces that keep the agent get what else was saved.
+        let shared = propagate_identity(&state.storage, &space.id, &agent_id);
+        access.and(shared)?;
         agent_detail(&state, &space, &agent_id)
     })
     .await
@@ -212,6 +214,21 @@ fn not_saved(err: SaveAgentError, name: &str) -> ApiError {
         ),
         SaveAgentError::Invalid(msg) => ApiError::fixable("invalid_config", msg),
         SaveAgentError::Failed(err) => ApiError::internal(format!("{err:#}")),
+    }
+}
+
+fn in_use(why: AgentInUse) -> ApiError {
+    match why {
+        AgentInUse::Workflow(chat) => ApiError::conflict(
+            "workflow_run_active",
+            "A workflow that is still running needs this agent. Stop it first.",
+        )
+        .in_chat(chat),
+        AgentInUse::Turn(chat) => ApiError::conflict(
+            "agent_busy",
+            "This agent is working. Delete it when it is done.",
+        )
+        .in_chat(chat),
     }
 }
 
@@ -250,17 +267,13 @@ pub async fn delete_agent_handler(
         let _guard = lock_agent_files(&space.root);
         let changed = state
             .storage
-            .unless_a_workflow_needs(&space.id, &agent_id, || {
-                delete_agent_dir(&space.root, &agent_id)
+            .unless_in_use(&space.id, &agent_id, || {
+                remove_agent_yaml(&space.root, &agent_id)
             })
             .map_err(ApiError::internal)?
-            .map_err(|chat| {
-                ApiError::conflict(
-                    "workflow_run_active",
-                    "A workflow that is still running needs this agent. Stop it first.",
-                )
-                .in_chat(chat)
-            })??;
+            .map_err(in_use)??;
+        // After the database is free again: the folder can be large.
+        std::fs::remove_dir_all(space.root.join("agents").join(agent_id.as_str()))?;
         unlink_deleted_agent(&state.storage, &space.id, &agent_id);
         let _ = checkpoint_space(
             &space.root,

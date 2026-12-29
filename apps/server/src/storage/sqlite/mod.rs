@@ -36,6 +36,7 @@ use std::time::Duration;
 
 pub use conversations::outside_message_id;
 pub use delegations::{OwedResult, RunEnd, TEAMMATE_CALLER};
+pub use delete_agent::AgentInUse;
 pub use rename_agent::AgentBusy;
 pub use threads::Messages;
 

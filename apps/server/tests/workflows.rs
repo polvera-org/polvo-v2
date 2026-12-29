@@ -1767,15 +1767,13 @@ async fn a_run_that_starts_during_the_delete_gets_no_turn() {
     fx.add_agent("ada", "Ada");
     fx.ended_turn();
     let folder = fx.space_dir.join("agents/ada");
-    let run = fx
-        .storage
-        .unless_a_workflow_needs(&fx.space_id, &"ada".into(), || {
-            let run = fx.start_unchecked(&fx.thread_id, json!([step("a", "ada", "Go.", &[])]));
-            // Long enough for the step to get as far as it can.
-            std::thread::sleep(Duration::from_millis(300));
-            std::fs::remove_dir_all(&folder).unwrap();
-            run
-        });
+    let run = fx.storage.unless_in_use(&fx.space_id, &"ada".into(), || {
+        let run = fx.start_unchecked(&fx.thread_id, json!([step("a", "ada", "Go.", &[])]));
+        // Long enough for the step to get as far as it can.
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::remove_dir_all(&folder).unwrap();
+        run
+    });
     let run = run.unwrap().expect("no run needed the agent yet");
     fx.failed_before_a_turn(&run, "ada").await;
 }
