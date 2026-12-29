@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use sandcrab_agent::engine::TurnOutcome;
 use sandcrab_sdk::{Output, ProcessSpec, Sandbox, StdinMode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
@@ -25,6 +25,10 @@ pub async fn run_sandbox_turn(
     // The process starts with an empty environment, not with the one of the sandbox.
     for (key, value) in variables {
         spec = spec.env(key, value);
+    }
+    // Only the process of the agent gets the token, not the settings of the sandbox.
+    if let Some(token) = turn.token {
+        spec = spec.env("CLAUDE_CODE_OAUTH_TOKEN", token.secret());
     }
     let (process, mut chunks) = sandbox
         .spawn(spec)
@@ -59,13 +63,15 @@ pub async fn run_sandbox_turn(
             }
         }
     });
-    let result = run_stdio_turn(stdin, stdout, turn, cancel, output).await;
-    if let Err(error) = &result
-        && error.is::<SignInEnded>()
+    let mut result = run_stdio_turn(stdin, stdout, turn, cancel, output).await;
+    if turn.token.is_some()
+        && let Err(error) = &mut result
+        && let Some(ended) = error.downcast_mut::<SignInEnded>()
     {
         // Another process may go on in this session, and two must not work in it.
         if !process.cancel(None).await.tree_clean {
-            bail!("{error:#}, and the agent did not stop");
+            ended.session = None;
+            ended.text += ", and the agent did not stop";
         }
         return result;
     }
@@ -76,5 +82,5 @@ pub async fn run_sandbox_turn(
             None => format!("{exit:?}"),
         }
     };
-    explain_exit(result, stderr).await
+    explain_exit(result, turn.token, stderr).await
 }

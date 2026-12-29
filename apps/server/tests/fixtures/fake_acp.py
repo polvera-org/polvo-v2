@@ -200,8 +200,10 @@ for line in lines:
             limits = {"status": "allowed", "unifiedWindows": {"seven_day": week}}
             update("usage_update", used=10, size=200, _meta={"_claude/rateLimit": limits})
             update("usage_update", used=20, size=200)
-        elif text == "end the sign-in":
+        elif text.startswith("end the sign-in"):
             use_tool("t1")
+            sys.stderr.write(text.removeprefix("end the sign-in"))
+            sys.stderr.flush()
             send({"id": msg["id"], "error": {"code": -32000, "message": "Authentication required"}})
             continue
         elif text == "refuse":
@@ -209,6 +211,10 @@ for line in lines:
         elif text == "crash":
             say("Half an ans")
             sys.exit("boom: no space left")
+        elif text.startswith("crash: "):
+            sys.exit(text.removeprefix("crash: "))
+        elif session == "sess_silent":
+            use_tool("t2")
         elif text == "fail":
             data = {"poolId": "plan", "errorKind": "rate_limit", "rateLimit": {"status": "rejected"}}
             send({"id": msg["id"], "error": {"code": -32603, "message": "You hit your limit", "data": data}})

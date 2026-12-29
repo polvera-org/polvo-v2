@@ -16,6 +16,7 @@ use super::protocol::{
     session_steering_params,
 };
 use super::updates::{Updates, report_usage};
+use crate::oauth::ClaudeToken;
 use crate::runtime::crab::cancelled;
 use crate::runtime::steers::{OpenSteers, Steers};
 use crate::runtime::turn_output::TurnOutput;
@@ -29,6 +30,7 @@ const CANCEL_LIMIT: Duration = Duration::from_secs(5);
 const MAX_STDERR_CHARS: usize = 1000;
 /// What ACP calls "Authentication required".
 const AUTH_REQUIRED: i64 = -32000;
+const NO_ANSWER: &str = "Claude Code went on with a new sign-in but gave no answer. Its work so far is kept: send a message to go on";
 
 pub struct AcpTurn<'a> {
     pub cwd: &'a str,
@@ -46,13 +48,16 @@ pub struct AcpTurn<'a> {
     pub run_id: &'a RunId,
     /// Where a text for this turn arrives while the agent works.
     pub steers: &'a Steers,
+    /// The sign-in of the agent, when it has none that it can renew itself.
+    pub token: Option<&'a ClaudeToken>,
 }
 
-/// The model no longer takes the sign-in. What the agent did until then is in the session.
+/// The model no longer takes the token of the turn. What the agent did until then is in the session.
 #[derive(Debug)]
 pub struct SignInEnded {
-    pub session: String,
-    text: String,
+    /// `None` when the agent did not stop: another process must not work in its session.
+    pub session: Option<String>,
+    pub text: String,
 }
 
 impl fmt::Display for SignInEnded {
@@ -114,6 +119,8 @@ pub async fn run_stdio_turn(
         Some("cancelled") => TurnOutcome::Interrupted,
         Some("refusal") => TurnOutcome::Refused,
         Some("max_turn_requests") => TurnOutcome::MaxTurns,
+        // The last message is then what Claude Code said when its sign-in ended.
+        _ if turn.must_resume && !updates.has_text() => bail!(NO_ANSWER),
         _ => TurnOutcome::Done,
     })
 }
@@ -252,7 +259,7 @@ async fn follow_prompt<W: AsyncWrite + Unpin, R: AsyncRead + Unpin>(
                     Ok(None) => {}
                     Ok(Some(result)) => return Ok(result),
                     Err(error) if sign_in_ended => {
-                        let (session, text) = (session_id.to_string(), format!("{error:#}"));
+                        let (session, text) = (Some(session_id.to_string()), format!("{error:#}"));
                         return Err(SignInEnded { session, text }.into());
                     }
                     Err(error) => return Err(error),
@@ -355,16 +362,22 @@ impl<W: AsyncWrite + Unpin, R: AsyncRead + Unpin> Connection<W, R> {
     }
 }
 
-/// Adds the end of `stderr` to an error. `stderr` resolves when the process has ended.
+/// Adds the end of `stderr` to an error, without the token of the turn. `stderr` resolves when the
+/// process has ended, and can itself be the last part of a longer text.
 pub async fn explain_exit(
     result: Result<TurnOutcome>,
+    token: Option<&ClaudeToken>,
     stderr: impl Future<Output = String>,
 ) -> Result<TurnOutcome> {
     let Err(error) = result else { return result };
     let Ok(stderr) = timeout(Duration::from_secs(1), stderr).await else {
         return Err(error);
     };
-    let stderr = stderr.trim();
+    // Before it is cut: a part of the token would not be found.
+    let stderr = match token {
+        Some(token) => token.hide_in_end(stderr.trim()),
+        None => stderr.trim().to_string(),
+    };
     if stderr.is_empty() {
         return Err(error);
     }

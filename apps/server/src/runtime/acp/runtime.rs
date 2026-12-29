@@ -231,6 +231,7 @@ impl AcpRuntime {
                 // Antigravity does not know the method, so nobody can reach this turn.
                 _ => &Steers::default(),
             },
+            token: None,
         };
         let account_alias = prepared.chosen_alias.as_deref().unwrap_or(&harness);
         let mut output = TurnOutput::new(req, &harness, account_alias, sink);
@@ -283,7 +284,7 @@ impl AcpRuntime {
             variables: &env.sandbox.variables,
         };
         let outcome = match token {
-            None => (agent.run(None, turn, cancel, output).await)
+            None => (agent.run(turn, cancel, output).await)
                 .map_err(|err| run_error("acp_unavailable", &err)),
             Some(token) => {
                 let data_dir = &services.data_dir;
@@ -330,20 +331,21 @@ struct AgentInSandbox<'a> {
 }
 
 impl AgentInSandbox<'_> {
-    /// Only the process of the agent gets the token, not the settings of the sandbox.
     async fn run(
         &self,
-        token: Option<&ClaudeToken>,
         turn: &AcpTurn<'_>,
         cancel: &mut watch::Receiver<bool>,
         output: &mut TurnOutput<'_>,
     ) -> anyhow::Result<TurnOutcome> {
-        let mut variables = self.variables.clone();
-        if let Some(token) = token {
-            let name = "CLAUDE_CODE_OAUTH_TOKEN".to_string();
-            variables.insert(name, token.secret().to_string());
-        }
-        run_sandbox_turn(self.sandbox, self.argv, &variables, turn, cancel, output).await
+        run_sandbox_turn(
+            self.sandbox,
+            self.argv,
+            self.variables,
+            turn,
+            cancel,
+            output,
+        )
+        .await
     }
 
     /// When the token ends in the middle of the turn, a new process goes on with a new one, once.
@@ -355,14 +357,18 @@ impl AgentInSandbox<'_> {
         cancel: &mut watch::Receiver<bool>,
         output: &mut TurnOutput<'_>,
     ) -> Result<TurnOutcome, RunError> {
-        let error = match self.run(Some(token), turn, cancel, output).await {
+        let turn = AcpTurn {
+            token: Some(token),
+            ..*turn
+        };
+        let error = match self.run(&turn, cancel, output).await {
             Ok(outcome) => return Ok(outcome),
             Err(error) => error,
         };
         match after_failure(data_dir, error, token, cancel).await {
             AfterFailure::GoOn { session, token } => {
-                let rest = turn.go_on(&session);
-                (self.run(Some(&token), &rest, cancel, output).await)
+                let rest = turn.go_on(&session, &token);
+                (self.run(&rest, cancel, output).await)
                     .map_err(|error| second_failure(error, &token))
             }
             AfterFailure::Stopped => Ok(TurnOutcome::Interrupted),

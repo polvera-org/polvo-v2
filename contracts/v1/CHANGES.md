@@ -49,7 +49,7 @@
 - A project in the space detail has `path`, its folder on this machine, unless it is unbound.
 - `PATCH /api/v1/spaces/{space_id}` — update space title, `default_model`, `network`, or atomically promote `main_agent_id`.
 - `network` in the space detail says if the sandboxes of the space reach the network. It is `true` unless `space.yaml` has `network: false`. With `false`, Claude Code and Antigravity turns end at once with the error code `network_off`.
-- A Claude Code turn in a chat with a message from outside ends with the error code `sign_in_ended` when its sign-in ended while the agent worked and could not be renewed. The message says what to do.
+- A Claude Code turn in a chat with a message from outside ends with the error code `sign_in_ended` when its sign-in ended while the agent worked and the turn could not be finished: the sign-in could not be renewed, the agent did not stop, or it failed or gave no answer after it went on. The message says what happened.
 - A turn fails with the error code `invalid_space` if `space.yaml` or the files of its agent cannot be read. The message names the file.
 - `POST /api/v1/spaces/{space_id}/threads` — create a new thread for an agent in the space. It answers `404 agent_not_found`, and creates nothing, for an `agent_id` that is no agent of the space, or whose `agent.yaml` cannot be read; the message then names the file. A space without a folder has no such files, so it takes any `agent_id`.
 - `POST …/threads` with the title `Main` answers the agent's main chat: it makes it when the agent has none, and gives the same chat every time after. Any other title makes a new chat each time.

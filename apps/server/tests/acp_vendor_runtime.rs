@@ -72,6 +72,7 @@ async fn run(
         mcp_servers: &json!([]),
         run_id: &req.run_id,
         steers: &Default::default(),
+        token: None,
     };
     let (sink, mut events) = mpsc::channel(256);
     let mut output = TurnOutput::new(&req, "claude", "work", &sink);
@@ -238,6 +239,7 @@ async fn steer(how: &str, stop: Option<Stop>) -> (Steered, Result<TurnOutcome, S
         mcp_servers: &json!([]),
         run_id: &req.run_id,
         steers: &steers,
+        token: None,
     };
     let (sink, mut events) = mpsc::channel(256);
     let (cancel, mut cancelled) = watch::channel(false);

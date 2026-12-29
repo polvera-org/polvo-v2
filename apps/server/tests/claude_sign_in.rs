@@ -4,6 +4,7 @@
 mod support;
 
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -11,14 +12,19 @@ use std::time::Duration;
 use polvo::oauth::{ClaudeToken, claude_token};
 use polvo::runtime::acp::{
     AcpRuntime, AcpTurn, AfterFailure, SIGN_IN_ENDED, add_harness_of_turn, after_failure,
-    run_host_turn, second_failure,
+    run_host_turn, run_sandbox_turn, second_failure,
 };
 use polvo::runtime::turn_output::TurnOutput;
 use polvo::runtime::{FallbackRuntime, Runtime, RuntimeEvent, TurnRequest};
 use polvo::types::{RunError, RunId, RunOutcome, ThreadId};
 use sandcrab_agent::engine::TurnOutcome;
+use sandcrab_core::testing::FakeBackend;
+use sandcrab_sdk::{SandboxConfig, Sandcrab};
 use serde_json::json;
-use support::{Fixture, add_claude_programs, save_claude_login};
+use support::arms::write_template;
+use support::programs::Programs;
+use support::{Fixture, add_claude_programs, save_claude_login, wait_until};
+use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
 
 /// A data folder with a sign-in, and what its next renewal does.
@@ -95,10 +101,6 @@ async fn only_a_chat_with_a_message_from_outside_has_its_own_claude_folder() {
         .map(|file| file.unwrap().file_name())
         .collect();
     assert_eq!(files, ["settings.json"]);
-
-    let (folder, token) = folder_of(&outside, "antigravity").await;
-    assert_eq!(folder, shared.join("antigravity"));
-    assert!(token.is_none());
 }
 
 #[tokio::test]
@@ -219,6 +221,7 @@ async fn a_turn_whose_token_ended_goes_on_in_its_session_once() {
         mcp_servers: &json!([]),
         run_id: &run_id,
         steers: &Default::default(),
+        token: Some(&first),
     };
     let (_cancel, mut never) = watch::channel(false);
     let ended = async || run(&turn).await.0.unwrap_err();
@@ -237,16 +240,27 @@ async fn a_turn_whose_token_ended_goes_on_in_its_session_once() {
         panic!("it did not go on");
     };
     assert_eq!(token.secret(), "second-token");
-    let (outcome, texts) = run(&turn.go_on(&session)).await;
+    let (outcome, texts) = run(&turn.go_on(&session, &token)).await;
     assert_eq!(outcome.unwrap(), TurnOutcome::Done);
     assert_eq!(texts, ["ACP: Go on."]);
 
     // Without its session it would do the work again, so it says nothing to the agent.
-    let (outcome, texts) = run(&turn.go_on("sess_lost")).await;
+    let (outcome, texts) = run(&turn.go_on("sess_lost", &token)).await;
     let error = second_failure(outcome.unwrap_err(), &token);
     assert_eq!(error.code, SIGN_IN_ENDED);
     assert!(texts.is_empty(), "{texts:?}");
     is_calm(&second_failure(ended().await, &token).message);
+
+    // Without a word after it, the line that the sign-in ended would be the answer.
+    let (outcome, texts) = run(&turn.go_on("sess_silent", &token)).await;
+    let error = second_failure(outcome.unwrap_err(), &token);
+    assert_eq!(error.code, SIGN_IN_ENDED);
+    assert!(
+        error.message.contains("gave no answer"),
+        "{}",
+        error.message
+    );
+    assert!(texts.is_empty(), "{texts:?}");
 
     // Another failure is none of the sign-in, and its text does not show the token.
     let other = anyhow::anyhow!("it said first-token");
@@ -258,6 +272,175 @@ async fn a_turn_whose_token_ended_goes_on_in_its_session_once() {
         (error.code.as_str(), error.message.as_str()),
         ("acp_unavailable", "it said …")
     );
+}
+
+/// The error output of an agent that ends with it, as the error of its turn has it.
+async fn explained(stderr: &str, token: Option<&ClaudeToken>) -> String {
+    let run_id = RunId::from("run");
+    let turn = AcpTurn {
+        cwd: ".",
+        system_prompt: "system",
+        context: "<context>now</context>",
+        text: &|_| format!("crash: {stderr}"),
+        resume_session: None,
+        must_resume: false,
+        model: "test",
+        mcp_servers: &json!([]),
+        run_id: &run_id,
+        steers: &Default::default(),
+        token,
+    };
+    let error = format!("{:#}", run(&turn).await.0.unwrap_err());
+    let (_, end) = error.split_once("Its error output ends with: ").unwrap();
+    end.to_string()
+}
+
+#[tokio::test]
+async fn an_error_shows_no_part_of_the_token() {
+    let data = data(3600, "renew");
+    let token = claude_token(data.path()).await.unwrap();
+    // The last 1000 characters start in the middle of the token.
+    let rest = "x".repeat(995);
+    let end = explained(&format!("it said first-token{rest}"), Some(&token)).await;
+    assert_eq!(end, format!("t said …{rest}")[3..]);
+    // What the sandbox kept starts there already.
+    let end = explained("t-token refused, first-token too", Some(&token)).await;
+    assert_eq!(end, "… refused, … too");
+    assert_eq!(
+        explained("no space left", Some(&token)).await,
+        "…o space left"
+    );
+    assert_eq!(explained("t-token", None).await, "t-token");
+}
+
+/// Ends the sign-in of a turn in a sandbox in memory.
+async fn sign_in_ends_in_a_sandbox(token: Option<&ClaudeToken>) -> anyhow::Error {
+    let folder = tempfile::TempDir::new().unwrap();
+    write_template(folder.path());
+    let programs = Programs::new(FakeBackend::shared_kernel(), folder.path());
+    let sandcrab = Sandcrab::builder()
+        .backend(programs)
+        .templates_dir(folder.path())
+        .state_dir(folder.path().join("state"))
+        .build()
+        .unwrap();
+    let sandbox = sandcrab
+        .spawn(SandboxConfig::from_template("general"))
+        .await
+        .unwrap();
+    let run_id = RunId::from("run");
+    let turn = AcpTurn {
+        cwd: "/",
+        system_prompt: "system",
+        context: "<context>now</context>",
+        text: &|_| "end the sign-in: the login is too old".to_string(),
+        resume_session: None,
+        must_resume: false,
+        model: "test",
+        mcp_servers: &json!([]),
+        run_id: &run_id,
+        steers: &Default::default(),
+        token,
+    };
+    let request = TurnRequest::default();
+    let (sink, _events) = mpsc::channel(256);
+    let mut output = TurnOutput::new(&request, "claude", "work", &sink);
+    let (_cancel, mut never) = watch::channel(false);
+    let agent = ["/usr/bin/env", FAKE[0], FAKE[1]].map(String::from);
+    let variables = Default::default();
+    let ended = run_sandbox_turn(&sandbox, &agent, &variables, &turn, &mut never, &mut output);
+    let error = ended.await.unwrap_err();
+    sandbox.destroy().await.unwrap();
+    error
+}
+
+#[tokio::test]
+async fn a_turn_without_a_token_says_what_its_agent_said_last() {
+    let error = sign_in_ends_in_a_sandbox(None).await;
+    assert_eq!(
+        format!("{error:#}"),
+        "Authentication required. Its error output ends with: : the login is too old"
+    );
+}
+
+#[tokio::test]
+async fn a_turn_with_a_token_can_go_on_when_its_agent_has_stopped() {
+    let data = data(3600, "renew");
+    let first = claude_token(data.path()).await.unwrap();
+    save_claude_login(data.path(), "first-token", 200);
+    let error = sign_in_ends_in_a_sandbox(Some(&first)).await;
+    let (_cancel, mut never) = watch::channel(false);
+    let after = after_failure(data.path(), error, &first, &mut never).await;
+    assert!(matches!(after, AfterFailure::GoOn { .. }));
+}
+
+#[tokio::test]
+async fn a_service_manager_does_not_cut_a_renewal() {
+    polvo_renews_before_it_leaves("-TERM").await;
+}
+
+#[tokio::test]
+async fn ctrl_c_does_not_cut_a_renewal() {
+    polvo_renews_before_it_leaves("-INT").await;
+}
+
+/// Gives the signal to a server while it renews the token of a turn.
+async fn polvo_renews_before_it_leaves(signal: &str) {
+    let fx = Fixture::new(0);
+    let data_dir = &fx.services.data_dir;
+    prepare(data_dir, -60, "renew");
+    add_claude_programs(data_dir, "", "");
+    let uri = format!("/api/v1/spaces/{}/agents/polvo", fx.space_id);
+    let (status, answer) = fx
+        .http("PATCH", &uri, Some(json!({ "harness": "claude" })))
+        .await;
+    assert!(status.is_success(), "{answer}");
+    let (outside, _) = fx.outside_chat("Please review the release");
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let mut server = Command::new(env!("CARGO_BIN_EXE_polvo"))
+        .args(["serve", "--no-open", "--port", &port.to_string()])
+        .arg("--data-dir")
+        .arg(data_dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let answers = || std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+    wait_until(Duration::from_secs(20), answers).await;
+    // The turn of this message needs a new token.
+    let key = std::fs::read_to_string(data_dir.join("install.key")).unwrap();
+    let message = json!({
+        "v": 1,
+        "command": "send",
+        "space_id": fx.space_id,
+        "thread_id": outside,
+        "request_id": "go",
+        "text": "Go on",
+    });
+    let send = format!(
+        "http://127.0.0.1:{port}/api/v1/spaces/{}/commands",
+        fx.space_id
+    );
+    let sent = reqwest::Client::new()
+        .post(send)
+        .bearer_auth(key.trim())
+        .json(&message)
+        .send()
+        .await
+        .unwrap();
+    assert!(sent.status().is_success(), "{}", sent.text().await.unwrap());
+    wait_until(Duration::from_secs(20), || !renewals(data_dir).is_empty()).await;
+    let pid = server.id().unwrap().to_string();
+    let told = Command::new("kill").args([signal, &pid]).status().await;
+    assert!(told.unwrap().success());
+    let left = tokio::time::timeout(Duration::from_secs(10), server.wait()).await;
+    let login = data_dir.join("oauth/claude/.credentials.json");
+    let login = std::fs::read_to_string(login).unwrap();
+    assert!(login.contains("second-token"), "{signal}: {login}");
+    assert!(left.expect("it leaves").unwrap().success(), "{signal}");
 }
 
 #[tokio::test]
@@ -276,6 +459,7 @@ async fn a_stop_ends_the_wait_for_a_new_token() {
         mcp_servers: &json!([]),
         run_id: &run_id,
         steers: &Default::default(),
+        token: Some(&first),
     };
     let error = run(&turn).await.0.unwrap_err();
     let (_cancel, mut stopped) = watch::channel(true);

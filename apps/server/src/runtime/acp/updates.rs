@@ -11,6 +11,7 @@ use crate::runtime::turn_output::TurnOutput;
 #[derive(Default)]
 pub struct Updates {
     message_id: Option<String>,
+    has_text: bool,
     tools: HashMap<String, Tool>,
     /// The model and the usage of each reply, as Claude Code streams them.
     replies: Vec<(String, Usage)>,
@@ -36,6 +37,11 @@ impl Updates {
             }
             _ => {}
         }
+    }
+
+    /// Whether the agent said something in this turn.
+    pub fn has_text(&self) -> bool {
+        self.has_text
     }
 
     /// Reads the usage in a stream event of the Anthropic API. A reply says it at its start, and
@@ -68,6 +74,7 @@ impl Updates {
             output.finish_message().await;
             self.message_id = message_id.map(ToOwned::to_owned);
         }
+        self.has_text |= !text.trim().is_empty();
         if !text.is_empty() {
             output.text(text.to_string()).await;
         }
