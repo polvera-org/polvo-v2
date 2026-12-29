@@ -11,6 +11,7 @@ use polvo::runtime::tools::{ScopedToolExtras, ScopedToolOutcome, execute_scoped_
 use polvo::runtime::{Runtime, RuntimeEvent, ScriptedRuntime, TurnRequest};
 use polvo::storage::Storage;
 use polvo::turns::Turns;
+use polvo::types::NOT_TRIED_AGAIN;
 use polvo::types::{GivenTask, MessageRecord, MessageRole, RunId, RunOutcome, RunState, ThreadId};
 use polvo::workflows::{self, TURN_HOOKS};
 use sandcrab_workflow::{Engine, RunFilter, SqliteStore, WorkflowStore};
@@ -1738,6 +1739,27 @@ async fn a_run_from_a_chat_of_a_deleted_agent_gets_no_turn() {
     fx.failed_before_a_turn(&run, "ada").await;
 }
 
+/// A turn of this try may have run before a restart, so a step that cannot look at its agent is
+/// not tried again by itself.
+#[tokio::test]
+async fn a_step_that_cannot_look_for_its_agent_is_not_tried_again() {
+    let fx = Fixture::new(60_000);
+    let chat = fx.ada_who_asks_bo();
+    let database = fx.services.data_dir.join("polvo.sqlite3");
+    let conn = rusqlite::Connection::open(database).unwrap();
+    conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    let broken = "UPDATE threads SET agent_id = x'00' WHERE id = ?1";
+    conn.execute(broken, [chat.as_str()]).unwrap();
+
+    let run = fx.start_unchecked(&chat, json!([step("a", "bo", "Go.", &[])]));
+    let engine = fx.turns.workflows().unwrap();
+    let state = || engine.run(&run).unwrap().unwrap().state;
+    wait_until(SOON, || state() == sandcrab_workflow::RunState::Failed).await;
+    let error = engine.run(&run).unwrap().unwrap().steps[0].error.clone();
+    let error = error.unwrap();
+    assert!(error.contains(NOT_TRIED_AGAIN), "{error}");
+}
+
 /// The run is saved after the delete has looked, and its step starts before the folder is gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_run_that_starts_during_the_delete_gets_no_turn() {
@@ -1745,15 +1767,13 @@ async fn a_run_that_starts_during_the_delete_gets_no_turn() {
     fx.add_agent("ada", "Ada");
     fx.ended_turn();
     let folder = fx.space_dir.join("agents/ada");
-    let run = fx
-        .storage
-        .unless_a_workflow_needs(&fx.space_id, &"ada".into(), || {
-            let run = fx.start_unchecked(&fx.thread_id, json!([step("a", "ada", "Go.", &[])]));
-            // Long enough for the step to get as far as it can.
-            std::thread::sleep(Duration::from_millis(300));
-            std::fs::remove_dir_all(&folder).unwrap();
-            run
-        });
+    let run = fx.storage.unless_in_use(&fx.space_id, &"ada".into(), || {
+        let run = fx.start_unchecked(&fx.thread_id, json!([step("a", "ada", "Go.", &[])]));
+        // Long enough for the step to get as far as it can.
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::remove_dir_all(&folder).unwrap();
+        run
+    });
     let run = run.unwrap().expect("no run needed the agent yet");
     fx.failed_before_a_turn(&run, "ada").await;
 }

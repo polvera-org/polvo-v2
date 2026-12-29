@@ -260,11 +260,13 @@ function DeleteAgent({
           </Button>
         </div>
       </section>
-      {confirming && !isMain && (
+      {!isMain && (
         <ConfirmDelete
           agent={agent}
           deleteAgent={deleteAgent}
           openChat={openChat}
+          shown={confirming}
+          show={() => confirm(true)}
           close={() => confirm(false)}
         />
       )}
@@ -276,17 +278,21 @@ function ConfirmDelete({
   agent,
   deleteAgent,
   openChat,
+  shown,
+  show,
   close,
 }: {
   agent: Agent
   deleteAgent: (id: string) => Promise<void>
   openChat: (thread: string) => void
+  shown: boolean
+  show: () => void
   close: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  // The chat of a running workflow that needs the agent. Its Stop is on the card there.
-  const [workflowChat, setWorkflowChat] = useState('')
+  // The chat where what keeps the agent can be stopped.
+  const [chat, setChat] = useState('')
 
   async function remove() {
     setBusy(true)
@@ -295,21 +301,30 @@ function ConfirmDelete({
       await deleteAgent(agent.id)
       close()
     } catch (err) {
-      const needed = err instanceof PolvoApiError && err.mapped.code === 'workflow_run_active'
-      setWorkflowChat((needed && err.mapped.threadId) || '')
-      setError(
-        needed
-          ? `${agent.name} is needed by a workflow that is still running. Stop the workflow first.`
-          : err instanceof Error
-            ? err.message
-            : 'Could not delete the agent.',
-      )
+      const refused = err instanceof PolvoApiError ? err.mapped : undefined
+      // In words of the page, which knows the name of the agent.
+      const why = {
+        agent_busy: `${agent.name} is working. Delete it when it is done.`,
+        workflow_run_active: `${agent.name} is needed by a workflow that is still running. Stop the workflow first.`,
+      }[refused?.code ?? '']
+      setChat((why && refused?.threadId) || '')
+      setError(why ?? (err instanceof Error ? err.message : 'Could not delete the agent.'))
       setBusy(false)
+      // Also when it was closed in the meantime: nothing else says why the agent is still there.
+      show()
     }
   }
 
+  // The next time it asks again, without what was said the last time.
+  function dismiss() {
+    setError('')
+    setChat('')
+    close()
+  }
+
+  if (!shown) return null
   return (
-    <Sheet title={`Delete ${agent.name}?`} close={close}>
+    <Sheet title={`Delete ${agent.name}?`} close={dismiss}>
       <div className="stack">
         <p>
           This removes the agent and its assignments from this space and closes its chats. Shared skills
@@ -321,15 +336,15 @@ function ConfirmDelete({
           </p>
         )}
         <footer className="pref-actions">
-          <Button variant="quiet" onClick={close}>
+          <Button variant="quiet" onClick={dismiss}>
             Cancel
           </Button>
-          {workflowChat ? (
+          {chat ? (
             <Button
               variant="primary"
               onClick={() => {
-                close()
-                openChat(workflowChat)
+                dismiss()
+                openChat(chat)
               }}
             >
               Open conversation
