@@ -84,6 +84,8 @@ export function AgentModels({
       <p className="pref-note">
         Search any configured model. If a limit is hit, or the model fails three times after retries,
         Polvo continues with the next fallback.
+        {[draft, ...fallbacks].some(({ harness }) => harness === 'antigravity') &&
+          ' Antigravity is not supported for now in chats with messages from outside, or for schedules and finished tasks.'}
       </p>
     </section>
   )

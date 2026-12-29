@@ -338,6 +338,12 @@ impl Fixture {
         let chat = (self.storage)
             .create_thread(&self.space_id, &"polvo".into(), "From Slack")
             .unwrap();
+        let queued = self.hear_from_outside(&chat.id, text);
+        (chat.id, queued)
+    }
+
+    /// Queues a message from Slack in a chat, which can be the owner's until then.
+    pub fn hear_from_outside(&self, chat: &ThreadId, text: &str) -> EnqueueSendResult {
         let message = NewMessage {
             role: MessageRole::Outside,
             from_thread_id: None,
@@ -351,11 +357,11 @@ impl Fixture {
             &self.space_id,
             "extension",
             &"event-1".into(),
-            &chat.id,
+            chat,
             message,
             &payload_hash(&text),
         );
-        (chat.id, queued.unwrap())
+        queued.unwrap()
     }
 }
 
