@@ -1,7 +1,9 @@
 mod chatgpt;
+mod claude_token;
 mod cli;
 mod parse;
 
+pub use claude_token::{ClaudeToken, SIGN_IN_ENDED_TEXT, claude_token};
 pub(crate) use cli::signed_in;
 
 use crate::types::SpaceId;

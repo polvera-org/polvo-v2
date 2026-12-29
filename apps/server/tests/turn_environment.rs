@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use polvo::chat_folders::attachments;
 use polvo::proposals::{ProposeFileInput, ProposeIdentityRequest, create_identity_proposal};
-use polvo::runtime::acp::{AcpTurn, attach_run_tools, run_sandbox_turn};
+use polvo::runtime::acp::{AcpRuntime, AcpTurn, attach_run_tools, run_sandbox_turn};
 use polvo::runtime::crab::context::PreparedSpaceTurn;
 use polvo::runtime::crab::{CrabRuntimeServices, TurnEnvironment};
 use polvo::runtime::handoff::maybe_handoff_prompt;
@@ -26,7 +26,7 @@ use polvo::vendor::ensure_gh;
 use sandcrab_agent::engine::{SandboxSpawner, TurnOutcome};
 use sandcrab_sdk::{MountMode, ProcessSpec, Sandbox};
 use serde_json::{Value, json};
-use support::Fixture;
+use support::{Fixture, add_claude_programs, save_claude_login};
 
 const GIT_TOKEN: &str = "made-up-git-token";
 const API_TOKEN: &str = "made-up-api-token";
@@ -443,6 +443,7 @@ async fn from_its_first_message_from_outside_a_chat_installs_nothing_for_the_oth
         let read_only = home.mode == MountMode::ReadOnly;
         assert_eq!(told, read_only, "{}", turn.context);
         assert_eq!(cache.is_some(), read_only, "{cache:?}");
+        assert_eq!(turn.env.outside_chat.is_some(), read_only);
         read_only
     };
     let turn = async || {
@@ -467,6 +468,26 @@ async fn from_its_first_message_from_outside_a_chat_installs_nothing_for_the_oth
     };
     let own = fx.live_runtime().prepare_turn(&own).await.unwrap();
     assert!(!is_read_only(&own));
+}
+
+#[tokio::test]
+async fn a_chat_that_cannot_be_read_counts_as_one_with_a_message_from_outside() {
+    // The first table says where the space is, the second what is from outside.
+    for table in ["spaces", "messages"] {
+        let fx = Fixture::new(0);
+        hear_from_outside(&fx);
+        let db = rusqlite::Connection::open(fx.services.data_dir.join("polvo.sqlite3")).unwrap();
+        db.execute_batch(&format!("ALTER TABLE {table} RENAME TO gone"))
+            .unwrap();
+        let turn = fx.live_runtime().prepare_turn(&request(&fx, "look")).await;
+        let env = turn.unwrap().env;
+        let mounts = &env.sandbox.mounts;
+        let home = mounts
+            .iter()
+            .find(|m| m.guest_path == Path::new("/home/sandcrab"));
+        assert_eq!(home.unwrap().mode, MountMode::ReadOnly, "{table}");
+        assert_eq!(env.outside_chat, Some(fx.thread_id.clone()), "{table}");
+    }
 }
 
 #[tokio::test]
@@ -1033,6 +1054,7 @@ async fn live_sandbox_has_the_environment_of_the_turn() {
             context: "<context>now</context>",
             text: &|_| text.to_string(),
             resume_session: None,
+            must_resume: false,
             model: "test",
             mcp_servers: &json!([]),
             run_id: &req.run_id,
@@ -1125,6 +1147,87 @@ async fn live_tools_work_with_a_read_only_home() {
         println!("{tool}: {} ms", started.elapsed().as_millis());
     }
     sandbox.destroy().await.unwrap();
+}
+
+/// Runs a turn of Claude Code with stand-ins for its programs. Returns what the agent said, its
+/// session and its error.
+async fn run_claude(
+    fx: &Fixture,
+    crab: &CrabRuntime,
+    run_id: &str,
+    session: Option<&str>,
+) -> (Vec<Value>, Option<String>, Option<RunError>) {
+    let request = TurnRequest {
+        harness_override: Some("claude".to_string()),
+        native_session_id: session.map(ToString::to_string),
+        ..request(fx, run_id)
+    };
+    let (sink, mut events) = tokio::sync::mpsc::channel(256);
+    let turn = AcpRuntime::new(crab.clone());
+    let turn = tokio::spawn(async move { turn.run_turn(request, sink).await });
+    let (mut said, mut session, mut failed) = (Vec::new(), None, None);
+    while let Some(event) = events.recv().await {
+        assert!(!format!("{event:?}").contains("-token"), "{event:?}");
+        match event {
+            RuntimeEvent::MessageCompleted { text, .. } => {
+                said.push(serde_json::from_str(&text).unwrap());
+            }
+            RuntimeEvent::NativeSessionUpdated { native_session_id } => {
+                session = Some(native_session_id);
+            }
+            RuntimeEvent::RunFinished { error, .. } => failed = error,
+            _ => {}
+        }
+    }
+    turn.await.unwrap();
+    (said, session, failed)
+}
+
+#[tokio::test]
+#[ignore = "requires Docker, sandcrab/general:0.1.0 and crabd"]
+async fn live_claude_code_keeps_the_sessions_of_an_outside_chat_in_a_folder_of_the_chat() {
+    let fx = Fixture::new(0);
+    let crab = docker_runtime(fx.services.clone());
+    let data_dir = &fx.services.data_dir;
+    let renews = r#"#!/bin/sh
+[ "$*" = "plugin list" ] || exit 1
+end=$((($(date +%s) + 28800) * 1000))
+echo "{\"claudeAiOauth\":{\"accessToken\":\"second-token\",\"expiresAt\":$end}}" > "$CLAUDE_CONFIG_DIR/.credentials.json"
+"#;
+    let adapter = include_str!("fixtures/fake_claude_adapter.cjs");
+    add_claude_programs(data_dir, renews, adapter);
+    save_claude_login(data_dir, "first-token", 3600);
+
+    let (said, _, failed) = run_claude(&fx, &crab, "own", None).await;
+    assert!(failed.is_none(), "{failed:?}");
+    let shared = json!([".credentials.json", "session", "settings.json"]);
+    assert_eq!(
+        (&said[0]["files"], &said[0]["token"]),
+        (&shared, &json!("none"))
+    );
+
+    // The token ends in the middle of the first turn. The work before that is done once, and
+    // nothing of the first process is left.
+    hear_from_outside(&fx);
+    save_claude_login(data_dir, "first-token", 308);
+    let (said, session, failed) = run_claude(&fx, &crab, "one", Some("here")).await;
+    assert!(failed.is_none(), "{failed:?}");
+    let own = json!(["session", "settings.json"]);
+    let told = |token: &str, text: &str| json!({ "text": text, "token": token, "files": own, "work": "done done", "others": "0" });
+    assert_eq!(said, [told("first", "hello"), told("second", "Go on.")]);
+    assert_eq!(session.as_deref(), Some("here"));
+
+    // The next turn finds the session of the chat.
+    let folder = polvo::chat_folders::claude_folder(data_dir, &fx.thread_id);
+    std::fs::write(folder.join("session"), "kept").unwrap();
+    let (said, _, failed) = run_claude(&fx, &crab, "two", Some("here")).await;
+    assert!(failed.is_none(), "{failed:?}");
+    assert_eq!(said.len(), 1);
+    assert_eq!(said[0]["token"], "second");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("session")).unwrap(),
+        "kept"
+    );
 }
 
 #[tokio::test]

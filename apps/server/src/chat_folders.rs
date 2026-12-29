@@ -1,5 +1,5 @@
-//! The folders of one chat on the host: its `/tmp`, the files that the owner attached, and the
-//! pictures that its tools returned.
+//! The folders of one chat on the host: its `/tmp`, its own Claude folder if it has one, the files
+//! that the owner attached, and the pictures that its tools returned.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -20,9 +20,11 @@ use crate::types::{ThreadId, ToolImage};
 pub const GUEST_ATTACHMENTS: &str = "/workspace/attachments";
 
 const TMP_KEPT: TimeDelta = TimeDelta::minutes(5);
+const TMP: &str = "tmp";
+const CLAUDE: &str = "chat-claude";
 
-/// Held while a turn gets its `/tmp` and while idle ones are removed, so a turn that starts never
-/// loses its folder.
+/// Held while a turn gets its `/tmp` or its Claude folder and while idle ones are removed, so a turn
+/// that starts never loses its folder.
 static TMP_FOLDERS: Mutex<()> = Mutex::new(());
 
 pub fn attachments(data_dir: &Path, thread_id: &ThreadId) -> PathBuf {
@@ -80,18 +82,34 @@ fn save_once(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
 
 /// The `/tmp` of a chat. Its run must be in the database, or the folder counts as idle.
 pub fn create_tmp(data_dir: &Path, thread_id: &ThreadId) -> io::Result<PathBuf> {
+    create(tmp(data_dir, thread_id))
+}
+
+/// Where Claude Code keeps the sessions and settings of a chat that does not share them. It is
+/// removed with the `/tmp` of the chat.
+pub fn create_claude_folder(data_dir: &Path, thread_id: &ThreadId) -> io::Result<PathBuf> {
+    create(claude_folder(data_dir, thread_id))
+}
+
+pub fn tmp(data_dir: &Path, thread_id: &ThreadId) -> PathBuf {
+    data_dir.join(TMP).join(thread_id.as_str())
+}
+
+pub fn claude_folder(data_dir: &Path, thread_id: &ThreadId) -> PathBuf {
+    data_dir.join(CLAUDE).join(thread_id.as_str())
+}
+
+fn create(folder: PathBuf) -> io::Result<PathBuf> {
     let _held = TMP_FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
-    let folder = data_dir.join("tmp").join(thread_id.as_str());
     std::fs::create_dir_all(&folder)?;
     Ok(folder)
 }
 
-/// Removes the `/tmp` of every chat whose last turn ended more than 5 minutes ago.
+/// Removes the `/tmp` and the Claude folder of every chat whose last turn ended more than 5 minutes
+/// ago.
 pub fn remove_idle_tmp(data_dir: &Path, storage: &Storage) {
-    let Ok(folders) = std::fs::read_dir(data_dir.join("tmp")) else {
-        return;
-    };
-    for folder in folders.flatten() {
+    let folders = [TMP, CLAUDE].map(|name| std::fs::read_dir(data_dir.join(name)));
+    for folder in folders.into_iter().flatten().flatten().flatten() {
         let thread_id = ThreadId::from(folder.file_name().to_string_lossy());
         let _held = TMP_FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
         let removed = match storage.has_run_since(&thread_id, Utc::now() - TMP_KEPT) {
@@ -100,7 +118,7 @@ pub fn remove_idle_tmp(data_dir: &Path, storage: &Storage) {
             Err(err) => Err(err),
         };
         if let Err(err) = removed {
-            warn!(%thread_id, error = %err, "the /tmp of an idle chat is not removed");
+            warn!(%thread_id, error = %err, "a folder of an idle chat is not removed");
         }
     }
 }

@@ -200,6 +200,10 @@ for line in lines:
             limits = {"status": "allowed", "unifiedWindows": {"seven_day": week}}
             update("usage_update", used=10, size=200, _meta={"_claude/rateLimit": limits})
             update("usage_update", used=20, size=200)
+        elif text == "end the sign-in":
+            use_tool("t1")
+            send({"id": msg["id"], "error": {"code": -32000, "message": "Authentication required"}})
+            continue
         elif text == "refuse":
             result["stopReason"] = "refusal"
         elif text == "crash":

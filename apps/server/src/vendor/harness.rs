@@ -9,13 +9,23 @@ use crate::sandbox::SandboxEnvironment;
 
 /// Add the programs, the login and the variables of a harness to a sandbox.
 pub fn add_harness(data_dir: &Path, harness: &str, env: &mut SandboxEnvironment) -> Result<()> {
+    let folder = data_dir.join("oauth").join(harness);
+    add_harness_in(data_dir, harness, &folder, env)
+}
+
+/// The same with another folder for what the harness keeps, so without the login.
+pub fn add_harness_in(
+    data_dir: &Path,
+    harness: &str,
+    folder: &Path,
+    env: &mut SandboxEnvironment,
+) -> Result<()> {
     env.mount(payload_root(data_dir), "/opt/polvo", MountMode::ReadOnly);
-    let auth = data_dir.join("oauth").join(harness);
-    std::fs::create_dir_all(&auth)?;
+    std::fs::create_dir_all(folder)?;
     if harness == "claude" {
-        commit_as_the_git_account(&auth)?;
+        commit_as_the_git_account(folder)?;
     }
-    env.mount(auth, format!("/auth/{harness}"), MountMode::ReadWrite);
+    env.mount(folder, format!("/auth/{harness}"), MountMode::ReadWrite);
     env.set("DISABLE_AUTOUPDATER", "1");
     env.set("DISABLE_UPDATES", "1");
     if harness == "claude" {
