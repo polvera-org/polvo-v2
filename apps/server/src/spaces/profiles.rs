@@ -6,33 +6,14 @@ use crate::spaces::agent_ids::{SaveAgentError, free_name_in_space, save_agent};
 use crate::spaces::create_agent::record_main_delegation;
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
+pub use crate::spaces::save_failures::{ProfileError, SpaceFailures};
 use crate::spaces::schema::{
-    AgentYaml, atomic_write, load_and_validate_space, remove_agent_yaml, sha256_hex,
-    stage_and_publish_agent,
+    AgentYaml, atomic_write, load_and_validate_space, remove_agent_folder, remove_agent_yaml,
+    sha256_hex, stage_and_publish_agent,
 };
 use crate::storage::{AgentBusy, AgentInUse, Storage};
 use crate::types::{AgentDetail, AgentMembership, AgentMembershipGroup, CreateAgentRequest};
 use crate::types::{AgentId, AgentLink, SpaceId, SpaceRecord};
-
-#[derive(Debug)]
-pub enum ProfileError {
-    MainProtected(String),
-    Diverged(String),
-    /// The first space is saved, and the copy in another one cannot take the name now.
-    Busy(String),
-    Invalid(String),
-}
-
-impl std::fmt::Display for ProfileError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::MainProtected(msg)
-            | Self::Diverged(msg)
-            | Self::Busy(msg)
-            | Self::Invalid(msg) => write!(f, "{msg}"),
-        }
-    }
-}
 
 pub fn identity_revision(agent: &AgentDetail) -> String {
     let payload = format!(
@@ -135,6 +116,7 @@ pub fn apply_space_access(
     space_id: &SpaceId,
     agent_id: &AgentId,
     space_ids: &[SpaceId],
+    failed: &mut SpaceFailures,
 ) -> Result<(), ProfileError> {
     if space_ids.is_empty() {
         return Err(ProfileError::Invalid(
@@ -144,8 +126,11 @@ pub fn apply_space_access(
     let source = load_agent(storage, space_id, agent_id)?;
     let profile_id = ensure_profile(storage, space_id, agent_id, &source)?;
     let wanted = unique_ids(space_ids);
-    share_into_spaces(storage, space_id, &source, &profile_id, &wanted)?;
-    revoke_missing_spaces(storage, &profile_id, &wanted)?;
+    share_into_spaces(storage, space_id, &source, &profile_id, &wanted, failed)?;
+    // Nothing is taken away while a space did not get it: the agent could end up in none.
+    if failed.is_empty() {
+        revoke_missing_spaces(storage, &profile_id, &wanted, failed)?;
+    }
     Ok(())
 }
 
@@ -153,6 +138,7 @@ pub fn propagate_identity(
     storage: &Storage,
     space_id: &SpaceId,
     agent_id: &AgentId,
+    failed: &mut SpaceFailures,
 ) -> Result<(), ProfileError> {
     let Some(profile_id) = storage
         .get_agent_profile_id(space_id, agent_id)
@@ -166,15 +152,17 @@ pub fn propagate_identity(
         .list_profile_links(&profile_id)
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
     // A space that cannot take the change now does not hold back the others.
-    let mut result = Ok(());
     for link in links {
         if link.space_id == *space_id && link.agent_id == *agent_id {
             let _ = storage.update_link_revision(&link.space_id, &link.agent_id, &next_rev);
             continue;
         }
-        result = result.and(propagate_one(storage, &link, &source, &next_rev));
+        if let Err(why) = propagate_one(storage, &link, &source, &next_rev) {
+            let what = |name: &str| format!("{name} is not updated");
+            failed.add(storage, &link.space_id, what, why);
+        }
     }
-    result
+    Ok(())
 }
 
 pub fn unlink_deleted_agent(storage: &Storage, space_id: &SpaceId, agent_id: &AgentId) {
@@ -208,6 +196,7 @@ fn share_into_spaces(
     source: &AgentDetail,
     profile_id: &str,
     wanted: &[SpaceId],
+    failed: &mut SpaceFailures,
 ) -> Result<(), ProfileError> {
     let links = storage
         .list_profile_links(profile_id)
@@ -219,7 +208,10 @@ fn share_into_spaces(
         if links.iter().any(|link| link.space_id == *dest_id) {
             continue;
         }
-        share_into_one(storage, dest_id, source, profile_id)?;
+        if let Err(why) = share_into_one(storage, dest_id, source, profile_id) {
+            let what = |name: &str| format!("{name} did not get the agent");
+            failed.add(storage, dest_id, what, why);
+        }
     }
     Ok(())
 }
@@ -278,6 +270,7 @@ fn revoke_missing_spaces(
     storage: &Storage,
     profile_id: &str,
     wanted: &[SpaceId],
+    failed: &mut SpaceFailures,
 ) -> Result<(), ProfileError> {
     let links = storage
         .list_profile_links(profile_id)
@@ -286,7 +279,10 @@ fn revoke_missing_spaces(
         if wanted.contains(&link.space_id) {
             continue;
         }
-        revoke_one(storage, &link)?;
+        if let Err(why) = revoke_one(storage, &link) {
+            let what = |name: &str| format!("The agent stays in {name}");
+            failed.add(storage, &link.space_id, what, why);
+        }
     }
     Ok(())
 }
@@ -294,10 +290,9 @@ fn revoke_missing_spaces(
 fn revoke_one(storage: &Storage, link: &AgentLink) -> Result<(), ProfileError> {
     let rec = space_to_write(storage, &link.space_id)?;
     if rec.main_agent_id == link.agent_id {
-        return Err(ProfileError::MainProtected(format!(
-            "cannot remove this agent from '{}' while it is the main agent there",
-            rec.name
-        )));
+        return Err(ProfileError::MainProtected(
+            "it is the main agent there".into(),
+        ));
     }
     let root = PathBuf::from(&rec.root_path);
     let _guard = lock_agent_files(&root);
@@ -307,20 +302,18 @@ fn revoke_one(storage: &Storage, link: &AgentLink) -> Result<(), ProfileError> {
         })
         .map_err(|e| ProfileError::Invalid(e.to_string()))?
         .map_err(|why| {
-            let why = match why {
-                AgentInUse::Workflow(_) => {
-                    "a workflow that is still running needs it there. Stop it, then save again."
+            ProfileError::Busy(
+                match why {
+                    AgentInUse::Workflow(_) => {
+                        "a workflow that is still running needs it there. Stop it, or wait for it."
+                    }
+                    AgentInUse::Turn(_) => "it is working there.",
                 }
-                AgentInUse::Turn(_) => "it is working there. Save again when it is done.",
-            };
-            ProfileError::Busy(format!(
-                "Saved here, but the agent stays in {}: {why}",
-                rec.name
-            ))
+                .into(),
+            )
         })?
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
-    std::fs::remove_dir_all(root.join("agents").join(link.agent_id.as_str()))
-        .map_err(|e| ProfileError::Invalid(e.to_string()))?;
+    remove_agent_folder(&root, &link.agent_id);
     storage
         .unlink_space_agent(&link.space_id, &link.agent_id)
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
@@ -349,10 +342,10 @@ fn propagate_one(
         return Ok(());
     }
     if !link.last_synced_revision.is_empty() && current != link.last_synced_revision {
-        return Err(ProfileError::Diverged(format!(
-            "identity in space '{}' changed independently; resolve that copy before sharing this edit",
-            dest.space_id
-        )));
+        return Err(ProfileError::Diverged(
+            "the copy there was changed on its own. Resolve that copy before you share this edit."
+                .into(),
+        ));
     }
     let agent_id = write_identity(storage, &root, &rec, &link.agent_id, source)?;
     // Its own revision: its name can have a number that the source has not.
@@ -411,13 +404,10 @@ fn write_identity(
     save_agent(storage, root, &space.id, agent_id, &before, yaml, soul).map_err(|e| match e {
         SaveAgentError::Busy(busy) => {
             let why = match busy {
-                AgentBusy::Working => "it is working",
-                AgentBusy::ProposalPending => "it has a change that waits for your answer",
+                AgentBusy::Working => "it is working there",
+                AgentBusy::ProposalPending => "it has a change there that waits for your answer",
             };
-            ProfileError::Busy(format!(
-                "Saved here. In {} {why}, so save again later.",
-                space.name
-            ))
+            ProfileError::Busy(why.into())
         }
         SaveAgentError::Invalid(msg) => ProfileError::Invalid(msg),
         SaveAgentError::Failed(e) => ProfileError::Invalid(format!("{e:#}")),

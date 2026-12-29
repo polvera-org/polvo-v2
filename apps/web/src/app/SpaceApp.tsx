@@ -158,6 +158,7 @@ export function SpaceApp({
     update: (agent: Agent, access?: string[]) => run(update(agent, access)),
     makeMain: (id: string) => run(makeMain(id)),
     deleteAgent: (id: string) => removeAgent(id).then(() => setAgentId('')),
+    fail: setFailure,
     openChat: (thread: string) => {
       // As the page lists it: the main chat of an agent goes by `main`, not by its id.
       const threads = backend.space?.threads.filter((t) => t.id === thread) ?? []

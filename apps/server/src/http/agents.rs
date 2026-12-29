@@ -10,11 +10,11 @@ use crate::spaces::fs::SpaceFsError;
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
 use crate::spaces::profiles::{
-    apply_space_access, attach_profile_ids, propagate_identity, unlink_deleted_agent,
+    SpaceFailures, apply_space_access, attach_profile_ids, propagate_identity, unlink_deleted_agent,
 };
 use crate::spaces::schema::{
-    AgentYaml, load_and_validate_space, normalize_harness, remove_agent_yaml, sha256_hex,
-    stage_and_publish_agent,
+    AgentYaml, load_and_validate_space, normalize_harness, remove_agent_folder, remove_agent_yaml,
+    sha256_hex, stage_and_publish_agent,
 };
 use crate::storage::{AgentBusy, AgentInUse};
 use crate::types::{
@@ -190,12 +190,14 @@ pub async fn update_agent_handler(
         // An event may have waited for a workflow that now names the new id.
         state.turns.events_due.notify_one();
 
+        let mut failed = SpaceFailures::default();
         let access = space_ids.map_or(Ok(()), |ids| {
-            apply_space_access(&state.storage, &space.id, &agent_id, &ids)
+            apply_space_access(&state.storage, &space.id, &agent_id, &ids, &mut failed)
         });
         // Also after a refusal: the spaces that keep the agent get what else was saved.
-        let shared = propagate_identity(&state.storage, &space.id, &agent_id);
+        let shared = propagate_identity(&state.storage, &space.id, &agent_id, &mut failed);
         access.and(shared)?;
+        failed.into_result()?;
         agent_detail(&state, &space, &agent_id)
     })
     .await
@@ -273,7 +275,7 @@ pub async fn delete_agent_handler(
             .map_err(ApiError::internal)?
             .map_err(in_use)??;
         // After the database is free again: the folder can be large.
-        std::fs::remove_dir_all(space.root.join("agents").join(agent_id.as_str()))?;
+        remove_agent_folder(&space.root, &agent_id);
         unlink_deleted_agent(&state.storage, &space.id, &agent_id);
         let _ = checkpoint_space(
             &space.root,

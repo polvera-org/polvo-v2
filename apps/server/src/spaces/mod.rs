@@ -10,6 +10,7 @@ mod place_files;
 pub mod profiles;
 pub mod push;
 mod pushed_commits;
+pub mod save_failures;
 pub mod schema;
 pub mod serve_git;
 pub mod snapshot;

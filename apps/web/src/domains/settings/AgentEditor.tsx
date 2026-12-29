@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRightIcon } from '@phosphor-icons/react'
 import { PolvoApiError } from '../../api'
 import { team, type Agent, type Doc, type Membership, type Open } from '../../shared/model'
@@ -20,6 +20,7 @@ export function AgentEditor({
   update,
   deleteAgent,
   openChat,
+  fail,
   open,
   current,
   choose,
@@ -33,6 +34,8 @@ export function AgentEditor({
   update: (agent: Agent, access?: string[]) => Promise<boolean>
   deleteAgent: (id: string) => Promise<void>
   openChat: (thread: string) => void
+  /** Shows a failure for which the editor is no longer there. */
+  fail: (message: string) => void
   open: Open
   current: string
   choose: (section: Section) => void
@@ -142,7 +145,13 @@ export function AgentEditor({
         addSkill={addSkill}
         open={open}
       />
-      <DeleteAgent agent={agent} isMain={isMain} deleteAgent={deleteAgent} openChat={openChat} />
+      <DeleteAgent
+        agent={agent}
+        isMain={isMain}
+        deleteAgent={deleteAgent}
+        openChat={openChat}
+        fail={fail}
+      />
       <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} saving={saving} failed={failed} cancel={cancel} save={save} />
     </div>
   )
@@ -239,11 +248,13 @@ function DeleteAgent({
   isMain,
   deleteAgent,
   openChat,
+  fail,
 }: {
   agent: Agent
   isMain: boolean
   deleteAgent: (id: string) => Promise<void>
   openChat: (thread: string) => void
+  fail: (message: string) => void
 }) {
   const [confirming, confirm] = useState(false)
   return (
@@ -265,6 +276,7 @@ function DeleteAgent({
           agent={agent}
           deleteAgent={deleteAgent}
           openChat={openChat}
+          fail={fail}
           shown={confirming}
           show={() => confirm(true)}
           close={() => confirm(false)}
@@ -278,6 +290,7 @@ function ConfirmDelete({
   agent,
   deleteAgent,
   openChat,
+  fail,
   shown,
   show,
   close,
@@ -285,6 +298,7 @@ function ConfirmDelete({
   agent: Agent
   deleteAgent: (id: string) => Promise<void>
   openChat: (thread: string) => void
+  fail: (message: string) => void
   shown: boolean
   show: () => void
   close: () => void
@@ -293,6 +307,14 @@ function ConfirmDelete({
   const [error, setError] = useState('')
   // The chat where what keeps the agent can be stopped.
   const [chat, setChat] = useState('')
+  // False once another agent or another page is shown.
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
 
   async function remove() {
     setBusy(true)
@@ -307,6 +329,11 @@ function ConfirmDelete({
         agent_busy: `${agent.name} is working. Delete it when it is done.`,
         workflow_run_active: `${agent.name} is needed by a workflow that is still running. Stop the workflow first.`,
       }[refused?.code ?? '']
+      if (!here.current) {
+        const said = err instanceof Error ? err.message : ''
+        fail(why ?? `Could not delete ${agent.name}. ${said}`.trim())
+        return
+      }
       setChat((why && refused?.threadId) || '')
       setError(why ?? (err instanceof Error ? err.message : 'Could not delete the agent.'))
       setBusy(false)
