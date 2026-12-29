@@ -302,7 +302,7 @@ async fn an_error_shows_no_part_of_the_token() {
     // The last 1000 characters start in the middle of the token.
     let rest = "x".repeat(995);
     let end = explained(&format!("it said first-token{rest}"), Some(&token)).await;
-    assert_eq!(end, format!("t said …{rest}")[3..]);
+    assert_eq!(end, format!("aid …{rest}"));
     // What the sandbox kept starts there already.
     let end = explained("t-token refused, first-token too", Some(&token)).await;
     assert_eq!(end, "… refused, … too");
@@ -333,7 +333,7 @@ async fn sign_in_ends_in_a_sandbox(token: Option<&ClaudeToken>) -> anyhow::Error
         cwd: "/",
         system_prompt: "system",
         context: "<context>now</context>",
-        text: &|_| "end the sign-in: the login is too old".to_string(),
+        text: &|_| "end the sign-in the login is too old".to_string(),
         resume_session: None,
         must_resume: false,
         model: "test",
@@ -359,7 +359,7 @@ async fn a_turn_without_a_token_says_what_its_agent_said_last() {
     let error = sign_in_ends_in_a_sandbox(None).await;
     assert_eq!(
         format!("{error:#}"),
-        "Authentication required. Its error output ends with: : the login is too old"
+        "Authentication required. Its error output ends with: the login is too old"
     );
 }
 
