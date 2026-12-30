@@ -102,7 +102,7 @@ A chat with a message from outside Polvo, and one that a schedule or a finished 
 - Its home is read-only, and with Claude Code it has sessions and settings of its own (both above). It does not run on [Antigravity](#harnesses).
 - It changes no skill, `SOUL.md` or `agent.yaml` ([Turns that overlap](#turns-that-overlap)).
 
-Everything else is the same. The agent writes its projects, the wiki, the tasks, the workflows and its memory, uses the network, and has its Git account and its service credentials. A workflow that you turned on for an event starts only while its file is as you approved it.
+It still writes its projects, the wiki, the tasks, the workflows and its memory, uses the network, and has its Git account and its service credentials. A workflow that you turned on for an event starts only while its file is as you approved it.
 
 So an agent that answers people outside can be talked into anything that it is able to do. Give it only the projects and accounts that it needs, best in a space of its own.
 
@@ -118,10 +118,12 @@ Some of these files are run or loaded by other programs by themselves:
 
 A change to one of them takes effect the next time somebody works in the folder. For an agent's turn that is inside its sandbox. For you it is on your computer, outside any sandbox: when you commit there, build there or open the folder in Claude Code or an editor. It is the same trust as running code that an agent wrote.
 
-What you can do:
+What you can do: after work that you did not ask for yourself, such as a chat with messages from outside or a schedule, look before you work in the project, in this order.
 
-- After work that you did not ask for yourself, such as a chat with messages from outside or a schedule, look at these files before you work in the project. `git status` and `git diff` show the files that Git tracks. For the rest, look in `.git/hooks` and at `.git/config`, and at ignored files such as `.claude/settings.local.json`.
-- Give an agent that answers people outside only the projects that it needs.
+1. Read `.git/config` with `cat` and list `.git/hooks` with `ls`. Do this before you run Git there or open the folder in an editor, which may run Git by itself. In `.git/hooks`, a file whose name ends in `.sample` does not run, and a new repository has no other. In the config, look for a line that names a program, and for one that sends Git elsewhere: an `[include]` or `[includeIf]` section names another config file, `hooksPath` names another folder of hooks, and with `worktreeConfig` Git also reads `.git/config.worktree`. Read those the same way.
+2. Then `git diff <the last commit you know>` shows what changed in the files that Git tracks, committed or not, and `git status --ignored` lists new and ignored files, such as `.mcp.json` or `.claude/`.
+
+Delete a line or a file that you do not know before you go on: Git runs only what is still there.
 
 Polvo's own Git commands on your computer run no hook of a project.
 
