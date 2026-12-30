@@ -6,11 +6,13 @@ mod support;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use async_trait::async_trait;
 use polvo::runtime::acp::ANTIGRAVITY_NOT_SUPPORTED;
 use polvo::runtime::{FallbackRuntime, RoutedRuntime, Runtime, RuntimeEvent, TurnRequest};
-use polvo::types::{RunError, RunOutcome};
+use polvo::types::{RunError, RunId, RunOutcome};
 use serde_json::{Value, json};
 use support::Fixture;
+use tokio::sync::mpsc::Sender;
 
 /// A space whose main agent runs on Antigravity and has these fallbacks.
 async fn on_antigravity(fallbacks: Value) -> Fixture {
@@ -36,8 +38,37 @@ struct End {
     error: Option<RunError>,
 }
 
+/// The harnesses, but Claude Code gets no sandbox.
+struct NoSandboxForClaude(RoutedRuntime);
+
+#[async_trait]
+impl Runtime for NoSandboxForClaude {
+    async fn run_turn(&self, req: TurnRequest, sink: Sender<RuntimeEvent>) {
+        if req.harness_override.as_deref() != Some("claude") {
+            return self.0.run_turn(req, sink).await;
+        }
+        let error = Some(RunError {
+            code: "sandbox_unavailable".to_string(),
+            message: "no sandbox".to_string(),
+        });
+        let outcome = RunOutcome::Failed;
+        let _ = sink
+            .send(RuntimeEvent::RunFinished { outcome, error })
+            .await;
+    }
+
+    async fn cancel(&self, run_id: &RunId) {
+        self.0.cancel(run_id).await;
+    }
+}
+
 /// Runs a turn in the first chat of the space.
 async fn turn(fx: &Fixture) -> End {
+    let routed = RoutedRuntime::new(fx.live_runtime());
+    turn_on(fx, Arc::new(routed)).await
+}
+
+async fn turn_on(fx: &Fixture, harnesses: Arc<dyn Runtime>) -> End {
     let request = TurnRequest {
         space_id: fx.space_id.clone(),
         agent_id: "polvo".into(),
@@ -46,8 +77,7 @@ async fn turn(fx: &Fixture) -> End {
         text: "hello".to_string(),
         ..Default::default()
     };
-    let routed = Arc::new(RoutedRuntime::new(fx.live_runtime()));
-    let runtime = FallbackRuntime::new(routed, fx.storage.clone());
+    let runtime = FallbackRuntime::new(harnesses, fx.storage.clone());
     let (sink, mut events) = tokio::sync::mpsc::channel(64);
     runtime.run_turn(request, sink).await;
     let (mut answered, mut end) = (None, None);
@@ -101,6 +131,21 @@ async fn a_fallback_on_another_harness_answers_a_chat_from_outside() {
     let end = turn(&fx).await;
     assert_eq!(end.outcome, RunOutcome::Succeeded, "{:?}", end.error);
     assert_eq!(end.answered.as_deref(), Some("claude"));
+}
+
+#[tokio::test]
+async fn a_refused_fallback_leaves_why_the_first_model_failed() {
+    let fx = on_antigravity(json!([{ "harness": "antigravity", "model": "gemini-helium" }])).await;
+    let uri = format!("/api/v1/spaces/{}/agents/polvo", fx.space_id);
+    let first = json!({ "harness": "claude", "model": "claude-sonnet-5-6" });
+    let (status, answer) = fx.http("PATCH", &uri, Some(first)).await;
+    assert!(status.is_success(), "{answer}");
+    fx.hear_from_outside(&fx.thread_id, "Please review the release");
+
+    let harnesses = NoSandboxForClaude(RoutedRuntime::new(fx.live_runtime()));
+    let end = turn_on(&fx, Arc::new(harnesses)).await;
+    assert_eq!(end.answered, None);
+    assert_eq!(end.error.unwrap().code, "sandbox_unavailable");
 }
 
 #[tokio::test]

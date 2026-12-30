@@ -99,7 +99,9 @@ async fn try_model(
         // Once an attempt reached the agent, the turn did. An error from before the message would say
         // that it did not, and the next turn would bring the message again.
         let reached = (last_error.as_ref()).is_some_and(|last| !last.is_before_the_message());
-        if !(reached && error.is_before_the_message()) {
+        // Nor does a refusal of the fallback say why an earlier model failed.
+        let refused = error.code == ANTIGRAVITY_NOT_SUPPORTED && last_error.is_some();
+        if !(refused || reached && error.is_before_the_message()) {
             *last_error = Some(error);
         }
         if repeats {

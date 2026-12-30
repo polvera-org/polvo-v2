@@ -273,3 +273,76 @@ async fn null_takes_an_agent_off_its_account() {
     let (_, agent) = patch(serde_json::json!({ "account_alias": null })).await;
     assert_eq!(agent["account_alias"].as_str(), None);
 }
+
+#[tokio::test]
+async fn a_space_to_leave_is_named_when_another_space_does_not_get_the_agent() {
+    let h = Server::new(10);
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("app");
+    let one = create_space(&h, &tmp.path().join("one"), "One").await;
+    let research = create_space(&h, &tmp.path().join("research"), "Research").await;
+    let two = create_space(&h, &app.join("two"), "Two").await;
+    let agent = format!("/api/v1/spaces/{}/agents/polvo", one.id);
+    let share = serde_json::json!({ "space_ids": [one.id, research.id] });
+    let (status, body) = h.http("PATCH", &agent, Some(share)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // A space in a project is not written.
+    let path = app.canonicalize().unwrap();
+    h.storage
+        .upsert_project_binding(&one.id, "app", "app", &path.to_string_lossy(), "git_repo")
+        .unwrap();
+
+    let save = serde_json::json!({ "space_ids": [one.id, two.id] });
+    let (status, body) = h.http("PATCH", &agent, Some(save)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let message = body["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("Saved here. Two did not get the agent: "),
+        "{message}"
+    );
+    assert!(
+        message.ends_with(
+            " The agent stays in Research: nothing is taken away until every space has it."
+        ),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+async fn a_copy_that_cannot_be_linked_is_not_left_in_the_space() {
+    let h = Server::new(10);
+    let tmp = TempDir::new().unwrap();
+    let one = create_space(&h, &tmp.path().join("one"), "One").await;
+    let two = create_space(&h, &tmp.path().join("two"), "Two").await;
+    let agents = format!("/api/v1/spaces/{}/agents", one.id);
+    let (status, body) = h
+        .http("POST", &agents, Some(serde_json::json!({ "name": "Ada" })))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let db = rusqlite::Connection::open(h.services.data_dir.join("polvo.sqlite3")).unwrap();
+    db.execute_batch(&format!(
+        "CREATE TRIGGER no_link BEFORE INSERT ON space_agent_links
+         WHEN NEW.space_id = '{}' BEGIN SELECT RAISE(FAIL, 'no room'); END",
+        two.id
+    ))
+    .unwrap();
+
+    let ada = format!("{agents}/ada");
+    let share = serde_json::json!({ "space_ids": [one.id, two.id] });
+    let (status, body) = h.http("PATCH", &ada, Some(share.clone())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["error"]["message"],
+        "Saved here. Two did not get the agent: no room."
+    );
+    assert!(!tmp.path().join("two/agents/ada").exists());
+
+    db.execute_batch("DROP TRIGGER no_link").unwrap();
+    let (status, body) = h.http("PATCH", &ada, Some(share)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let uri = format!("/api/v1/spaces/{}", two.id);
+    let (_, body) = h.http("GET", &uri, None).await;
+    let space: SpaceDetailResponse = serde_json::from_value(body).unwrap();
+    let names: Vec<&str> = space.agents.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["Polvo", "Ada"]);
+}
