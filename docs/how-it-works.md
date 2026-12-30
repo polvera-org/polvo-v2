@@ -118,12 +118,9 @@ Some of these files are run or loaded by other programs by themselves:
 
 A change to one of them takes effect the next time somebody works in the folder. For an agent's turn that is inside its sandbox. For you it is on your computer, outside any sandbox: when you commit there, build there or open the folder in Claude Code or an editor. It is the same trust as running code that an agent wrote.
 
-What you can do: after work that you did not ask for yourself, such as a chat with messages from outside or a schedule, look before you work in the project, in this order.
+What you can do: after work that you did not ask for yourself, such as a chat with messages from outside or a schedule, ask an agent that has the project, in a new chat of your own, to read the Git settings and hooks of every repository in the project, and `.claude/` and `.mcp.json`, and to tell you what they run. Do this before you go into the project with a shell or an editor or run Git there: a shell prompt or an editor may run Git by itself. The agent reads the files in its sandbox, not on your computer. If something there runs a program that you did not set up, have the agent switch it off and keep it, not delete it: tools such as Git LFS put their own there.
 
-1. Read `.git/config` with `cat` and list `.git/hooks` with `ls`. Do this before you run Git there or open the folder in an editor, which may run Git by itself. In `.git/hooks`, a file whose name ends in `.sample` does not run, and a new repository has no other. In the config, look for a line that names a program, and for one that sends Git elsewhere: an `[include]` or `[includeIf]` section names another config file, `hooksPath` names another folder of hooks, and with `worktreeConfig` Git also reads `.git/config.worktree`. Read those the same way.
-2. Then `git diff <the last commit you know>` shows what changed in the files that Git tracks, committed or not, and `git status --ignored` lists new and ignored files, such as `.mcp.json` or `.claude/`.
-
-Delete a line or a file that you do not know before you go on: Git runs only what is still there.
+This is a help and no proof: the agent can miss something, or be misled by what it reads. The sure way is the one [above](#a-chat-with-a-message-from-outside): an agent that answers people outside has only the projects that it needs.
 
 Polvo's own Git commands on your computer run no hook of a project.
 
