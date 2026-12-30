@@ -28,6 +28,9 @@ use crate::types::{ArmId, SpaceId};
 const HOST_WAIT: Duration = Duration::from_secs(10);
 /// The longest host is a name of 63 letters, an arm's id and `.arm`.
 const MAX_HOST: usize = 128;
+/// How often an open connection looks whether its chat may still have it.
+const CHAT_CHECK: Duration = Duration::from_secs(1);
+const OUTSIDE: &str = "A chat with a message from outside has no way to a workbench.";
 pub(super) const NO_HOST: &str = "This is no host of a workbench.";
 const HOME: &str = "/home/sandcrab";
 const PATH: &str =
@@ -61,7 +64,7 @@ ssh-keygen -y -f "$d/host_key" 2>/dev/null </dev/null || {
 const NO_SSHD: &str = "no sshd\n";
 /// The key is the only way in, and nothing is forwarded, the client's agent included. The home of
 /// the image is writable by everyone, which `StrictModes` would refuse; the folder in it is not.
-const SSHD: [&str; 23] = [
+const SSHD: [&str; 25] = [
     "/usr/sbin/sshd",
     "-i",
     "-e",
@@ -83,6 +86,9 @@ const SSHD: [&str; 23] = [
     "KbdInteractiveAuthentication=no",
     "-o",
     "PermitRootLogin=no",
+    "-o",
+    // The calls that share a connection at once. `ssh` opens another for one more.
+    "MaxSessions=64",
     "-o",
     // The variables of the image come here, all in one: `sshd` ignores a second `SetEnv`.
     "SetEnv=",
@@ -122,10 +128,19 @@ impl ConnectedArms {
     /// Carries one connection of `ssh` to a workbench of this space, until either side ends it.
     /// Its first line names the host that `open_workbench` gave. The answer is an empty line, and
     /// then `sshd` speaks, or a line that says why not.
-    pub async fn carry_ssh(&self, space: &SpaceId, mut ssh: DuplexStream) {
+    ///
+    /// `outside` is whether the chat holds a message from outside. One can come while the turn runs,
+    /// and later calls share this connection, so it ends then.
+    pub async fn carry_ssh(
+        &self,
+        space: &SpaceId,
+        mut ssh: DuplexStream,
+        outside: impl Fn() -> bool,
+    ) {
         let reached = async {
             let host = timeout(HOST_WAIT, read_host(&mut ssh)).await;
             let host = host.ok().context("No host was named.")??;
+            ensure!(!outside(), OUTSIDE);
             let id = WorkbenchId::of_host(&host, space)?;
             let sandbox = self.workbench(&id).await?.context(
                 "The space has no such workbench. It ends when the arm restarts. Open it again with `open_workbench`.",
@@ -140,7 +155,10 @@ impl ConnectedArms {
         match reached.await {
             Ok(sshd) => {
                 if ssh.write_all(b"\n").await.is_ok() {
-                    carry(ssh, sshd).await;
+                    tokio::select! {
+                        () = carry(ssh, sshd) => {}
+                        () = async { while !outside() { sleep(CHAT_CHECK).await } } => {}
+                    }
                 }
             }
             Err(why) => {

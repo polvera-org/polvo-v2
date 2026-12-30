@@ -6,7 +6,6 @@ mod support;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -510,26 +509,75 @@ async fn the_65th_connection_is_refused_in_words_and_each_ends_with_its_ssh() {
     ending.expect("the connection goes on").unwrap();
 }
 
+/// `ssh build.arm`, which `polvo_ssh.py` connects to this port. It keeps the connection, as in a
+/// turn, and then `ssh` hides what the script itself prints.
+fn through_the_script(listener: &TcpListener) -> Command {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/src/arms/polvo_ssh.py");
+    let port = listener.local_addr().unwrap().port();
+    let mut ssh = Command::new("ssh");
+    ssh.args(["-F", "/dev/null", "-o", "ProxyUseFdpass=yes"])
+        .args(["-o", "ControlMaster=auto", "-o", "ControlPersist=yes"])
+        .args(["-o", &format!("ControlPath=/tmp/polvo-test-{port}")])
+        .args(["-o", &format!("ProxyCommand=python3 {script} %n {port}")])
+        .args(["build.arm", "true"])
+        .stdin(Stdio::null());
+    ssh
+}
+
+/// Takes a connection of `polvo_ssh.py` to `build.arm` and closes it without a word. What was sent
+/// and not read makes that a reset.
+async fn close_the_next(listener: &TcpListener, reads_the_host: bool) {
+    let (mut connection, _) = listener.accept().await.unwrap();
+    connection.readable().await.unwrap();
+    if reads_the_host {
+        let mut host = [0; 10];
+        connection.read_exact(&mut host).await.unwrap();
+    }
+}
+
+/// A sandbox also closes what comes while 32 connections wait for the hub, which is over at once.
+#[tokio::test]
+async fn a_connection_that_a_burst_closed_is_tried_again() {
+    if installed("ssh").is_none() {
+        eprintln!("not tried: it needs ssh here");
+        return;
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut ssh = through_the_script(&listener);
+    let ran = ssh.output();
+    let answers = async {
+        close_the_next(&listener, true).await;
+        close_the_next(&listener, false).await;
+        let (mut connection, _) = listener.accept().await.unwrap();
+        connection
+            .write_all(b"The hub's own words.\n")
+            .await
+            .unwrap();
+        let _ = connection.read_to_end(&mut Vec::new()).await;
+    };
+    let answered = timeout(Duration::from_secs(20), async {
+        tokio::join!(ran, answers)
+    });
+    let (ran, ()) = answered.await.unwrap();
+    let why = text(&ran.unwrap().stderr);
+    assert!(why.contains(": The hub's own words."), "{why}");
+}
+
 /// A sandbox closes the 65th connection of a turn itself, so no hub is there to say why.
 #[tokio::test]
 async fn a_connection_that_is_closed_without_a_word_gets_a_sentence() {
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/src/arms/polvo_ssh.py");
+    if installed("ssh").is_none() {
+        eprintln!("not tried: it needs ssh here");
+        return;
+    }
     for reads_the_host in [false, true] {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port().to_string();
-        let mut ssh = Command::new("python3");
-        let ran = ssh.args([script, "build.arm", &port]).output();
-        let closes = async {
-            let (mut connection, _) = listener.accept().await.unwrap();
-            // What was sent and not read makes the close a reset.
-            connection.readable().await.unwrap();
-            if reads_the_host {
-                let mut host = [0; 10];
-                connection.read_exact(&mut host).await.unwrap();
-            }
+        let mut ssh = through_the_script(&listener);
+        let ran = ssh.output();
+        let ran = tokio::select! {
+            ran = ran => ran.unwrap(),
+            () = async { loop { close_the_next(&listener, reads_the_host).await } } => unreachable!(),
         };
-        let (ran, ()) = tokio::join!(ran, closes);
-        let ran = ran.unwrap();
         let why = text(&ran.stderr);
         assert!(!ran.status.success(), "{ran:?}");
         assert!(
@@ -545,7 +593,42 @@ struct Client {
     host: String,
 }
 
+/// For a call that must have a connection of its own.
+const ALONE: [&str; 2] = ["-o", "ControlPath=none"];
+
 impl Client {
+    /// In a sandbox `~` is the space's home, `/tmp` is the chat's, and the port is there. Here none
+    /// of it is.
+    async fn start(hub: &Hub, space: &Space, host: &str) -> Self {
+        let port = space.ssh_port(hub, "polvo").await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let here = listener.local_addr().unwrap().port();
+        let of_the_turn = format!(" {}\n", port.port);
+        tokio::spawn(async move {
+            loop {
+                let (mut ssh, _) = listener.accept().await.unwrap();
+                let (ours, mut theirs) = duplex(64 * 1024);
+                (port.answer)(ours);
+                tokio::spawn(async move { copy_bidirectional(&mut ssh, &mut theirs).await });
+            }
+        });
+        let ssh = space.home(hub).join(".ssh");
+        let data = hub.data.path();
+        let config = read(ssh.join("polvo_arms"))
+            .replace("/tmp/", &format!("{}/", data.display()))
+            .replace("~/.ssh", ssh.to_str().unwrap())
+            .replace(&of_the_turn, &format!(" {here}\n"))
+            .replace("  User sandcrab\n", "");
+        // What an agent may have in its own config, which comes second.
+        let own = "Host *\n  ControlPath ~/.ssh/shared\n  ControlPersist no\n";
+        let client = Self {
+            config: data.join("ssh_config"),
+            host: host.to_string(),
+        };
+        std::fs::write(&client.config, config + own).unwrap();
+        client
+    }
+
     async fn ssh(&self, options: &[&str], command: &str) -> Output {
         let mut ssh = Command::new("ssh");
         ssh.arg("-F").arg(&self.config).args(options);
@@ -587,53 +670,27 @@ async fn a_real_ssh_trusts_only_the_host_key_and_gets_nothing_but_a_session() {
     let turn = space.turn(&bridge, "polvo").await;
     let host = open(&turn, "build").await;
 
-    // In a sandbox `~` is the space's home, and the port is there. Here neither is.
-    let port = Arc::new(space.ssh_port(&hub, "polvo").await.unwrap());
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let here = listener.local_addr().unwrap().port().to_string();
-    let answering = port.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut ssh, _) = listener.accept().await.unwrap();
-            let (ours, mut theirs) = duplex(64 * 1024);
-            (answering.answer)(ours);
-            tokio::spawn(async move { copy_bidirectional(&mut ssh, &mut theirs).await });
-        }
-    });
+    let client = Client::start(&hub, &space, &host).await;
     let ssh = space.home(&hub).join(".ssh");
-    let config = read(ssh.join("polvo_arms"))
-        .replace("~/.ssh", ssh.to_str().unwrap())
-        .replace(&format!(" {}\n", port.port), &format!(" {here}\n"))
-        .replace("  User sandcrab\n", "");
-    // What an agent may have in its own config, which comes second.
-    let shared = hub.data.path().join("shared");
-    let own = format!(
-        "Host *\n  ControlMaster auto\n  ControlPersist 5\n  ControlPath {}\n",
-        shared.display()
-    );
-    let client = Client {
-        config: hub.data.path().join("ssh_config"),
-        host,
-    };
-    std::fs::write(&client.config, config + &own).unwrap();
 
     let shown = "printf '%s ' $PLAYWRIGHT_BROWSERS_PATH ${POLVO_TOOLS_URL-none} ${SSH_AUTH_SOCK-none}; echo err >&2; exit 7";
-    let ran = client.ssh(&["-A"], shown).await;
+    let ran = client.ssh(&[&ALONE[..], &["-A"]].concat(), shown).await;
     assert_eq!(text(&ran.stdout), "/opt/ms-playwright none none", "{ran:?}");
     assert_eq!(
         (text(&ran.stderr), ran.status.code()),
         ("err".into(), Some(7))
     );
-    assert!(
-        !shared.exists(),
-        "another sandbox could use this connection"
-    );
 
-    let to = format!("127.0.0.1:{here}");
-    let refused = client.ssh(&["-W", &to], "").await;
+    let to = [&ALONE[..], &["-W", "127.0.0.1:22"]].concat();
+    let refused = client.ssh(&to, "").await;
     let why = text(&refused.stderr);
     assert!(why.contains("administratively prohibited"), "{why}");
-    let refused = client.ssh(&["-o", "PubkeyAuthentication=no"], "id").await;
+    let refused = client
+        .ssh(
+            &[&ALONE[..], &["-o", "PubkeyAuthentication=no"]].concat(),
+            "id",
+        )
+        .await;
     let why = text(&refused.stderr);
     assert!(why.ends_with("Permission denied (publickey)."), "{why}");
 
@@ -641,6 +698,7 @@ async fn a_real_ssh_trusts_only_the_host_key_and_gets_nothing_but_a_session() {
     let mut long = Command::new("ssh");
     long.arg("-F")
         .arg(&client.config)
+        .args(ALONE)
         .arg(&client.host)
         .arg("sleep 300");
     let mut long = long
@@ -661,7 +719,7 @@ async fn a_real_ssh_trusts_only_the_host_key_and_gets_nothing_but_a_session() {
     let trusted = read(known.clone());
     open(&turn, "build").await;
     std::fs::write(&known, trusted).unwrap();
-    let refused = client.ssh(&[], "id").await;
+    let refused = client.ssh(&ALONE, "id").await;
     let why = text(&refused.stderr);
     assert!(why.contains("Host key verification failed."), "{why}");
     assert_eq!(text(&refused.stdout), "");
@@ -670,4 +728,84 @@ async fn a_real_ssh_trusts_only_the_host_key_and_gets_nothing_but_a_session() {
     let refused = client.ssh(&[], "id").await;
     let why = text(&refused.stderr);
     assert!(why.contains("The space has no such workbench."), "{why}");
+}
+
+#[tokio::test]
+async fn the_calls_of_a_turn_share_a_connection_and_none_fails_when_it_is_full() {
+    let (Some(sshd), Some(_)) = (installed("sshd"), installed("ssh")) else {
+        eprintln!("not tried: it needs ssh and sshd here");
+        return;
+    };
+    let hub = Hub::start().await;
+    let arm = Computer::join(&hub, &hub.url).await;
+    *arm.programs.sshd.lock().unwrap() = Some(sshd);
+    let bridge = ToolsBridge::start(&hub.services).await.unwrap();
+    let space = Space::add(&hub, "a").await;
+    let host = open(&space.turn(&bridge, "polvo").await, "build").await;
+    let client = Client::start(&hub, &space, &host).await;
+    let connections = || arm.programs.started.lock().unwrap().len();
+
+    for _ in 0..3 {
+        let ran = client.ssh(&[], "echo in; exit 7").await;
+        assert_eq!(
+            (text(&ran.stdout), ran.status.code()),
+            ("in".into(), Some(7))
+        );
+    }
+    // More than the 10 that `sshd` takes by itself.
+    let at_once = async |calls: usize| {
+        let calls = (0..calls).map(|_| client.ssh(&[], "echo in; sleep 2"));
+        let ended = futures_util::future::join_all(calls).await;
+        for ran in &ended {
+            assert_eq!(text(&ran.stdout), "in", "{ran:?}");
+            assert!(ran.status.success(), "{ran:?}");
+        }
+        ended
+    };
+    for ran in at_once(30).await {
+        assert_eq!(text(&ran.stderr), "");
+    }
+    assert_eq!(connections(), 1);
+    // The rest get connections of their own.
+    at_once(70).await;
+    assert!(connections() > 1);
+}
+
+#[tokio::test]
+async fn a_shared_connection_ends_with_its_arm_and_with_a_message_from_outside() {
+    let (Some(sshd), Some(_)) = (installed("sshd"), installed("ssh")) else {
+        eprintln!("not tried: it needs ssh and sshd here");
+        return;
+    };
+    let hub = Hub::start().await;
+    let mut arm = Computer::join(&hub, &hub.url).await;
+    *arm.programs.sshd.lock().unwrap() = Some(sshd);
+    let bridge = ToolsBridge::start(&hub.services).await.unwrap();
+    let (space, other) = (Space::add(&hub, "a").await, Space::add(&hub, "b").await);
+    let turn = space.turn(&bridge, "polvo").await;
+    let host = open(&turn, "build").await;
+    let client = Client::start(&hub, &space, &host).await;
+    let works = async |client: &Client| {
+        let ran = client.ssh(&[], "echo in").await;
+        assert_eq!(text(&ran.stdout), "in", "{ran:?}");
+    };
+    // `ssh` waits 20 seconds at most, or this fails.
+    let refused = async |client: &Client, why: &str| {
+        let ran = client.ssh(&[], "echo in").await;
+        assert_eq!(text(&ran.stdout), "", "{ran:?}");
+        assert!(text(&ran.stderr).contains(why), "{ran:?}");
+    };
+
+    works(&client).await;
+    // The message comes while the turn runs and has a connection.
+    space.hear_from_outside(&hub);
+    nothing_runs(&arm).await;
+    refused(&client, "A chat with a message from outside").await;
+
+    let host = open(&other.turn(&bridge, "polvo").await, "build").await;
+    let client = Client::start(&hub, &other, &host).await;
+    works(&client).await;
+    arm.program.abort();
+    let _ = (&mut arm.program).await;
+    refused(&client, "is offline").await;
 }
