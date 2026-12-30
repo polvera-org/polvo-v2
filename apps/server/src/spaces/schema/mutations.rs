@@ -331,7 +331,7 @@ pub fn remove_agent_folder(root: &Path, agent_id: &AgentId) {
         && err.kind() != std::io::ErrorKind::NotFound
     {
         let folder = folder.display();
-        tracing::warn!(%folder, error = %err, "a deleted agent left files behind");
+        tracing::warn!(%folder, error = %err, "an agent's folder could not be removed");
     }
 }
 

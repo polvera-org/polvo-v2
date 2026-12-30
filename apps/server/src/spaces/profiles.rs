@@ -127,11 +127,7 @@ pub fn apply_space_access(
     let profile_id = ensure_profile(storage, space_id, agent_id, &source)?;
     let wanted = unique_ids(space_ids);
     share_into_spaces(storage, space_id, &source, &profile_id, &wanted, failed)?;
-    // Nothing is taken away while a space did not get it: the agent could end up in none.
-    if failed.is_empty() {
-        revoke_missing_spaces(storage, &profile_id, &wanted, failed)?;
-    }
-    Ok(())
+    revoke_missing_spaces(storage, &profile_id, &wanted, failed)
 }
 
 pub fn propagate_identity(
@@ -248,13 +244,21 @@ fn share_into_one(
         },
     )
     .map_err(|e| ProfileError::Invalid(e.to_string()))?;
-    write_avatar(&root, &created.id, source.avatar.as_deref())?;
+    let linked = write_avatar(&root, &created.id, source.avatar.as_deref())
+        .and_then(|()| load_agent(storage, dest_id, &created.id))
+        .and_then(|dest| {
+            storage
+                .link_space_agent(dest_id, &created.id, profile_id, &identity_revision(&dest))
+                .map_err(|e| ProfileError::Invalid(e.to_string()))
+        });
+    // A copy that is not linked goes again: the space did not get the agent, and the next save
+    // makes no second one.
+    if let Err(why) = linked {
+        remove_agent_folder(&root, &created.id);
+        return Err(why);
+    }
     let _ = storage.sync_space_agents(dest_id, &[(created.id.clone(), created.name.clone())]);
     let _ = record_main_delegation(&root, &rec.main_agent_id, &created.id);
-    let dest = load_agent(storage, dest_id, &created.id)?;
-    storage
-        .link_space_agent(dest_id, &created.id, profile_id, &identity_revision(&dest))
-        .map_err(|e| ProfileError::Invalid(e.to_string()))?;
     let agent_rel = format!("agents/{}", created.id);
     let main_yaml = format!("agents/{}/agent.yaml", rec.main_agent_id);
     let _ = checkpoint_space(
@@ -275,11 +279,19 @@ fn revoke_missing_spaces(
     let links = storage
         .list_profile_links(profile_id)
         .map_err(|e| ProfileError::Invalid(e.to_string()))?;
+    // Nothing is taken away while a space did not get it: the agent could end up in none.
+    let every_space_has_it = failed.is_empty();
     for link in links {
         if wanted.contains(&link.space_id) {
             continue;
         }
-        if let Err(why) = revoke_one(storage, &link) {
+        let removed = if every_space_has_it {
+            revoke_one(storage, &link)
+        } else {
+            let why = "nothing is taken away until every space has it";
+            Err(ProfileError::Invalid(why.into()))
+        };
+        if let Err(why) = removed {
             let what = |name: &str| format!("The agent stays in {name}");
             failed.add(storage, &link.space_id, what, why);
         }
