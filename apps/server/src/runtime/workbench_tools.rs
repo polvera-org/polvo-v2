@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use rustix::process::getuid;
 use serde_json::{Value, json};
-use tokio::io::{AsyncWriteExt, DuplexStream};
+use tokio::io::DuplexStream;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::time::timeout;
@@ -32,7 +32,7 @@ const IMAGE_USER: u32 = 1000;
 pub(super) fn open_workbench() -> Tool {
     Tool {
         name: "open_workbench",
-        description: "Open a workbench: a Linux sandbox on an arm, one of the owner's other computers, to build and check there. A name that this space already has on that arm gives that workbench with its files; any other name makes a new, empty one, and the answer says so. It has 2 CPUs, 4 GB of memory and the network, and no file, project or credential of yours. The answer has the host that `ssh`, `rsync` and `scp` reach it by, with nothing to set up. Programs there end when their SSH connection drops, and a workbench has at most 64 connections at once, and so has a turn, over all its workbenches. It belongs to the space: every agent of the space can use and remove it. Work left in a workbench is not done: copy what counts back into your own folders. A workbench ends, with its files, when the arm restarts. A new one can take two minutes. After an error, open the same name again. The answer lists the space's workbenches on that arm; an arm runs few at once, so remove those that nobody needs.",
+        description: "Open a workbench: a Linux sandbox on an arm, one of the owner's other computers, to build and check there. A name that this space already has on that arm gives that workbench with its files; any other name makes a new, empty one, and the answer says so. It has 2 CPUs, 4 GB of memory and the network, and no file, project or credential of yours. The answer has the host that `ssh`, `rsync` and `scp` reach it by, with nothing to set up. The calls of a turn share one SSH connection. A program there ends with its connection, at the latest with your turn, and not when only its `ssh` is stopped, so put a time limit inside: `ssh <host> 'timeout 600 ...'`. A workbench has at most 64 connections at once, and so has a turn, over all its workbenches. It belongs to the space: every agent of the space can use and remove it. Work left in a workbench is not done: copy what counts back into your own folders. A workbench ends, with its files, when the arm restarts. A new one can take two minutes. After an error, open the same name again. The answer lists the space's workbenches on that arm; an arm runs few at once, so remove those that nobody needs.",
         main_agent_only: false,
         in_outside_chats: false,
         input_schema: input_schema(),
@@ -109,21 +109,16 @@ pub(super) fn remove_workbench() -> Tool {
 }
 
 /// The way from a turn's sandbox to the workbenches of its space. Whose turn it is comes from here
-/// and not from what is said on the port. A message from outside can still come while the turn
-/// runs, so each connection is checked.
+/// and not from what is said on the port.
 pub(super) fn ssh_port(services: &CrabRuntimeServices, turn: &TurnRequest) -> AnsweredPort {
     let (arms, storage) = (services.arms.clone(), services.storage.clone());
     let (space, chat) = (turn.space_id.clone(), turn.thread_id.clone());
-    let answer = move |mut ssh: DuplexStream| {
-        let (arms, space) = (arms.clone(), space.clone());
-        let outside = is_outside_chat(Some(&storage), &space, Some(&chat));
+    let answer = move |ssh: DuplexStream| {
+        let (arms, storage) = (arms.clone(), storage.clone());
+        let (space, chat) = (space.clone(), chat.clone());
         tokio::spawn(async move {
-            if outside {
-                let why = b"A chat with a message from outside has no way to a workbench.\n";
-                let _ = ssh.write_all(why).await;
-            } else {
-                arms.carry_ssh(&space, ssh).await;
-            }
+            let outside = || is_outside_chat(Some(&storage), &space, Some(&chat));
+            arms.carry_ssh(&space, ssh, outside).await;
         });
     };
     AnsweredPort {

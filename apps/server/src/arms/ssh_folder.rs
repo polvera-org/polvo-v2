@@ -124,8 +124,10 @@ fn known_hosts(host: &str) -> String {
     format!("{host}.known_hosts")
 }
 
-/// The same for every workbench: `%n` is the host as the agent wrote it. No connection is shared:
-/// its socket would be in the home, where a turn without a port of its own could use it.
+/// The same for every workbench: `%n` is the host as the agent wrote it. The calls of a turn share
+/// one connection, which ends with the turn's sandbox. Its socket is in `/tmp`, which only this chat
+/// has: in the home, a turn without a port of its own could use it. One that died without a word
+/// ends after about a minute (three checks without an answer), or every later call would hang on it.
 fn config() -> String {
     format!(
         "# Polvo writes this file. It leads `ssh` to the workbenches of this space.
@@ -139,7 +141,10 @@ Host *.arm
   HostKeyAlias {HOST_KEY_ALIAS}
   StrictHostKeyChecking yes
   BatchMode yes
-  ControlPath none
+  ControlMaster auto
+  ControlPersist yes
+  ControlPath /tmp/polvo-ssh-%C
+  ServerAliveInterval 15
   ForwardAgent no
 "
     )

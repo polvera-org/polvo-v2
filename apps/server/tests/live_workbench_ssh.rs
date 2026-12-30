@@ -19,6 +19,9 @@ use tempfile::TempDir;
 use tokio::sync::watch;
 use tokio::time::sleep;
 
+/// For a call that must have a connection of its own.
+const ALONE: &str = "-o ControlPath=none";
+
 /// A turn's sandbox, as every harness gets it.
 struct InTurn {
     sandbox: Sandbox,
@@ -222,13 +225,13 @@ async fn an_agent_works_in_its_workbench_over_ssh() {
 
     // The key gives a session and nothing else.
     turn.fails(
-        &format!("ssh -W 127.0.0.1:22 {host}"),
+        &format!("ssh {ALONE} -W 127.0.0.1:22 {host}"),
         "administratively prohibited",
     )
     .await;
     let forwards = "-o ExitOnForwardFailure=yes";
     turn.fails(
-        &format!("ssh {forwards} -R 7000:127.0.0.1:22 {host} true"),
+        &format!("ssh {ALONE} {forwards} -R 7000:127.0.0.1:22 {host} true"),
         "forwarding failed",
     )
     .await;
@@ -240,15 +243,15 @@ async fn an_agent_works_in_its_workbench_over_ssh() {
         };
         let port = if forward.starts_with("-D") { 22 } else { 7001 };
         turn.fails(
-            &format!("ssh {forward} {host} 'sleep 5' & sleep 3; curl -sS -m 2 {through} http://127.0.0.1:{port}/"),
+            &format!("ssh {ALONE} {forward} {host} 'sleep 5' & sleep 3; curl -sS -m 2 {through} http://127.0.0.1:{port}/"),
             "administratively prohibited",
         )
         .await;
     }
-    let agent = format!("ssh-agent ssh -A {host} 'echo ${{SSH_AUTH_SOCK-none}}'");
+    let agent = format!("ssh-agent ssh {ALONE} -A {host} 'echo ${{SSH_AUTH_SOCK-none}}'");
     assert_eq!(turn.succeeds(&agent).await, "none");
     turn.fails(
-        &format!("ssh -o PubkeyAuthentication=no {host} id"),
+        &format!("ssh {ALONE} -o PubkeyAuthentication=no {host} id"),
         "Permission denied (publickey)",
     )
     .await;
@@ -256,16 +259,37 @@ async fn an_agent_works_in_its_workbench_over_ssh() {
         .await;
     let known = format!("~/.ssh/{host}.known_hosts");
     turn.fails(
-        &format!("cp {known} /tmp/known && ssh-keygen -q -t ed25519 -N '' -f /tmp/other && echo \"workbench $(cut -d' ' -f1,2 /tmp/other.pub)\" > {known}; ssh {host} id"),
+        &format!("cp {known} /tmp/known && ssh-keygen -q -t ed25519 -N '' -f /tmp/other && echo \"workbench $(cut -d' ' -f1,2 /tmp/other.pub)\" > {known}; ssh {ALONE} {host} id"),
         "Host key verification failed",
     )
     .await;
-    turn.succeeds(&format!("cp /tmp/known {known} && ssh {host} true"))
+    turn.succeeds(&format!("cp /tmp/known {known} && ssh {ALONE} {host} true"))
         .await;
+
+    // Calls share a connection, more at once than `sshd` takes by itself. A command whose `ssh` was
+    // killed goes on until the connection ends, as the tool says. All in one script: an `exec`
+    // leaves no program behind, and so ends the connection too, which the shell of an agent does
+    // not.
+    let shared = format!(
+        "ssh {host} true; for n in $(seq 30); do ssh {host} 'sleep 3; echo up' & done > /tmp/shared; wait
+         grep -c up /tmp/shared; timeout 2 ssh {host} 'exec sleep 299'
+         left() {{ ssh {host} 'pgrep -fxc \"sleep 299\"'; }}
+         left; ssh -O check {host} | tr -d '\\r'; ssh -O exit {host} 2> /dev/null
+         for n in $(seq 20); do [ \"$(left)\" = 0 ] && echo gone && break; sleep 0.5; done"
+    );
+    let said = turn.succeeds(&shared).await;
+    assert!(said.starts_with("30\n1\nMaster running"), "{said}");
+    assert!(said.ends_with("\ngone"), "{said}");
+
+    // A burst that connects at once, more than the 32 that can wait for the hub: none is lost.
+    let burst = format!(
+        "for n in $(seq 50); do ssh {ALONE} {host} 'echo up' & done > /tmp/burst; wait; grep -c up /tmp/burst"
+    );
+    assert_eq!(turn.succeeds(&burst).await, "50");
 
     // Each connection is one of 64 processes. They are held open by what they run.
     let filled = format!(
-        "for n in $(seq 64); do ssh {host} 'echo up; exec sleep 300' > /tmp/up.$n < /dev/null & sleep 0.1; done
+        "for n in $(seq 64); do ssh {ALONE} {host} 'echo up; exec sleep 300' > /tmp/up.$n < /dev/null & sleep 0.1; done
          for i in $(seq 100); do [ $(cat /tmp/up.* | grep -c up) = 64 ] && break; sleep 0.5; done
          cat /tmp/up.* | grep -c up; ssh {host} true; echo $?; pkill -9 -x ssh; wait 2>/dev/null"
     );
