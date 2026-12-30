@@ -430,6 +430,8 @@ fn contract_v1_examples_deserialize() {
     let _: CancelAck = serde_json::from_str(&read_json("cancel-ack.json")).unwrap();
     let _: AuthStatus = serde_json::from_str(&read_json("auth.status.json")).unwrap();
     let _: polvo::types::ArmsResponse = serde_json::from_str(&read_json("arms.list.json")).unwrap();
+    let _: polvo::types::WorkbenchesResponse =
+        serde_json::from_str(&read_json("arms.workbenches.json")).unwrap();
     let _: polvo::types::ArmCodeResponse =
         serde_json::from_str(&read_json("arms.code.json")).unwrap();
     let _: polvo::types::JoinRequest = serde_json::from_str(&read_json("arms.join.json")).unwrap();

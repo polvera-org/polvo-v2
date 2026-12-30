@@ -159,7 +159,7 @@ Settings → Arms lists the arms of the hub, the same in every space, each with 
 
 | State | What it means |
 | --- | --- |
-| **Online** | The arm's connection to the hub is open. The row also says **Ready for workbenches**, or [what is missing](#sandboxes-on-an-arm). |
+| **Online** | The arm's connection to the hub is open. The row also says **Ready for workbenches**, or [what is missing](#sandboxes-on-an-arm). An arm that is ready lists its workbenches, of every space, and **Remove** ends one with its files. |
 | **Offline** | It is not. When the arm's program stops, the hub shows this at once; when the network is cut, 30 seconds after the last ping. The arm tries again after 2 seconds, then waits twice as long after each failed try, up to a minute. So after a restart of the hub or a break in the network it comes back without you. |
 | **Needs an update** | The arm runs another version of Polvo than the hub, and the hub refuses it. The row names both versions. See [Update](#update-the-hub-and-its-arms-together). |
 
