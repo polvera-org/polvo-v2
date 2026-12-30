@@ -310,6 +310,17 @@ async fn a_space_to_leave_is_named_when_another_space_does_not_get_the_agent() {
 
 #[tokio::test]
 async fn a_copy_that_cannot_be_linked_is_not_left_in_the_space() {
+    // Linking writes the link and then the profile: either write can fail.
+    for write in [
+        "INSERT ON space_agent_links WHEN NEW.space_id = 'TWO'",
+        "UPDATE ON agent_profiles
+         WHEN EXISTS (SELECT 1 FROM space_agent_links WHERE space_id = 'TWO')",
+    ] {
+        refuse_the_link(write).await;
+    }
+}
+
+async fn refuse_the_link(write: &str) {
     let h = Server::new(10);
     let tmp = TempDir::new().unwrap();
     let one = create_space(&h, &tmp.path().join("one"), "One").await;
@@ -320,10 +331,9 @@ async fn a_copy_that_cannot_be_linked_is_not_left_in_the_space() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let db = rusqlite::Connection::open(h.services.data_dir.join("polvo.sqlite3")).unwrap();
+    let write = write.replace("TWO", two.id.as_str());
     db.execute_batch(&format!(
-        "CREATE TRIGGER no_link BEFORE INSERT ON space_agent_links
-         WHEN NEW.space_id = '{}' BEGIN SELECT RAISE(FAIL, 'no room'); END",
-        two.id
+        "CREATE TRIGGER no_link BEFORE {write} BEGIN SELECT RAISE(FAIL, 'no room'); END"
     ))
     .unwrap();
 
@@ -345,4 +355,9 @@ async fn a_copy_that_cannot_be_linked_is_not_left_in_the_space() {
     let space: SpaceDetailResponse = serde_json::from_value(body).unwrap();
     let names: Vec<&str> = space.agents.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(names, ["Polvo", "Ada"]);
+
+    let leave = serde_json::json!({ "space_ids": [one.id] });
+    let (status, body) = h.http("PATCH", &ada, Some(leave)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!tmp.path().join("two/agents/ada").exists());
 }

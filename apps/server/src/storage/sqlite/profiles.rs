@@ -84,7 +84,8 @@ impl Storage {
     ) -> Result<()> {
         let conn = self.conn.lock().expect("sqlite mutex poisoned");
         let now = now_rfc3339();
-        conn.execute(
+        let tx = conn.unchecked_transaction()?;
+        tx.execute(
             "INSERT INTO space_agent_links
                 (space_id, agent_id, profile_id, last_synced_revision, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)
@@ -93,10 +94,11 @@ impl Storage {
                 last_synced_revision = excluded.last_synced_revision",
             params![space_id, agent_id, profile_id, revision, now],
         )?;
-        conn.execute(
+        tx.execute(
             "UPDATE agent_profiles SET updated_at = ?1 WHERE profile_id = ?2",
             params![now, profile_id],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
