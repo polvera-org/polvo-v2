@@ -38,7 +38,7 @@ it('says whether an online arm can run workbenches, or what is missing, as text'
 it('shows whose each workbench is, and says so when there is none', () => {
   const list = (workbenches: Workbench[]) =>
     renderToStaticMarkup(<WorkbenchList workbenches={workbenches} remove={() => {}} />)
-  const build = { name: 'build', space_id: 'h', space_name: 'Home', opened_by: 'Ada', opened_at: '2026-12-20T09:00:00.000Z' }
+  const build = { id: 'x', name: 'build', space_id: 'h', space_name: 'Home', opened_by: 'Ada', opened_at: '2026-12-20T09:00:00.000Z' }
   expect(list([build])).toContain('Home · Opened by Ada, <time')
   expect(list([build])).toContain('aria-label="Remove workbench build of Home"')
   // Its agent was deleted since.

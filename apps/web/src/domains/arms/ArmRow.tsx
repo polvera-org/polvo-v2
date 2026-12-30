@@ -26,7 +26,7 @@ export function ArmRow({ arm, spaceId, remove }: { arm: Arm; spaceId: string; re
       <Button variant="quiet" aria-label={`Remove ${arm.name}`} onClick={remove}>
         Remove
       </Button>
-      {arm.workbenches === 'ready' && <Workbenches arm={arm} spaceId={spaceId} />}
+      <Workbenches arm={arm} spaceId={spaceId} />
     </li>
   )
 }

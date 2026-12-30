@@ -31,6 +31,11 @@ button:disabled {
   cursor: default;
   opacity: 0.5;
 }
+/* At work: it keeps the focus. */
+.danger[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.7;
+}
 button:focus-visible {
   outline: 2px solid var(--sky);
   outline-offset: -2px;

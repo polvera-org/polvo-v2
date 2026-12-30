@@ -15,6 +15,7 @@ export function MarkdownEditor(props: ComponentProps<typeof RichEditor>) {
   )
 }
 
+/** Without `close` it stays open, whatever is pressed. */
 export function Sheet({
   title,
   close,
@@ -22,7 +23,7 @@ export function Sheet({
   wide = false,
 }: {
   title: string
-  close: () => void
+  close?: () => void
   children: ReactNode
   wide?: boolean
 }) {
@@ -36,7 +37,7 @@ export function Sheet({
       <div>
         <header>
           <h2>{title}</h2>
-          <Button aria-label="Close" variant="tool" onClick={close}>
+          <Button aria-label="Close" variant="tool" disabled={!close} onClick={close}>
             <XIcon />
           </Button>
         </header>

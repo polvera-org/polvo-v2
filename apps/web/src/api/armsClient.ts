@@ -9,7 +9,7 @@ export const removeArm = (id: string) =>
 
 const workbenches = (arm: string) => `/api/v1/arms/${encodeURIComponent(arm)}/workbenches`
 export const listWorkbenches = (arm: string) => requestJson<WorkbenchesResponse>(workbenches(arm))
-export const removeWorkbench = (arm: string, { space_id, name }: Workbench) =>
-  requestJson<null>(`${workbenches(arm)}/${encodeURIComponent(space_id)}/${encodeURIComponent(name)}`, {
+export const removeWorkbench = (arm: string, { space_id, name, id }: Workbench) =>
+  requestJson<null>(`${workbenches(arm)}/${[space_id, name, id].map(encodeURIComponent).join('/')}`, {
     method: 'DELETE',
   })
