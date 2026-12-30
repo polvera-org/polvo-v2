@@ -84,12 +84,13 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
     ...more,
     joined_at: '2026-12-26T09:30:00.000Z',
   })
+  let studioIs: [string, object?] = ['online', { workbenches: 'ready' }]
   await page.route('**/api/v1/arms', (route) =>
     route.fulfill({
       json: {
         v: 1,
         arms: [
-          arm('1', 'studio', 'online', { workbenches: 'ready' }),
+          arm('1', 'studio', ...studioIs),
           arm('4', 'tower', 'online', { workbenches: 'ready' }),
           arm('3', 'mini', 'online', { workbenches: { missing: `<b>not bold</b> https://example.com/${'x'.repeat(400)}` } }),
           arm('2', 'a-computer-with-a-very-long-name-that-has-to-wrap-somewhere-on-a-phone-x', 'needs_update', {
@@ -100,6 +101,7 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
     }),
   )
   const workbench = (name: string, space: string, opened_by?: string) => ({
+    id: `of ${space}`,
     name,
     space_id: space,
     space_name: space,
@@ -113,7 +115,7 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   const slow = new Promise<void>((done) => (answer = done))
   await page.route('**/api/v1/arms/4/workbenches', async (route) => {
     await slow
-    await route.fulfill({ status: 502, json: { v: 1, error: { code: 'arm_failed', message: 'No.', retry: 'safe' } } })
+    await route.fulfill({ status: 502, json: { v: 1, error: { code: 'arm_failed', message: 'The arm did not answer in time.', retry: 'safe' } } })
   })
   await page.getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('button', { name: 'Arms', exact: true }).click()
@@ -133,7 +135,7 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   await expect(listed.first()).toContainText('Home · Opened by Ada')
   answer()
   const tower = page.locator('#arm-4')
-  await expect(tower).toContainText('The workbenches did not load.')
+  await expect(tower).toContainText('The arm did not answer in time.')
   await shots(page, 'arms-states')
   await page.unroute('**/api/v1/arms/4/workbenches')
   await page.route('**/api/v1/arms/4/workbenches', (route) => route.fulfill({ json: { v: 1, workbenches: [] } }))
@@ -144,13 +146,17 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
 
   // Removed by keyboard, and only the one of that space. A failure stays in the question.
   let removals = 0
-  await page.route('**/api/v1/arms/1/workbenches/Side%20project/build', (route) => {
+  let fail = () => {}
+  const failing = new Promise<void>((done) => (fail = done))
+  await page.route('**/api/v1/arms/1/workbenches/Side%20project/build/of%20Side%20project', async (route) => {
     expect(route.request().method()).toBe('DELETE')
-    if (!removals++)
+    if (!removals++) {
+      await failing
       return route.fulfill({
         status: 502,
         json: { v: 1, error: { code: 'arm_failed', message: 'The arm is asleep.', retry: 'safe' } },
       })
+    }
     workbenches = workbenches.slice(0, 1)
     return route.fulfill({ status: 204 })
   })
@@ -159,7 +165,47 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   await expect(question).toContainText('Files that were not copied out of it are lost.')
   await shots(page, 'arms-remove-workbench')
   await question.getByRole('button', { name: 'Remove', exact: true }).press('Enter')
+
+  // Nothing takes a running removal back, so nothing closes the question, and the focus stays.
+  const running = question.getByRole('button', { name: 'Removing…' })
+  await expect(running).toBeFocused()
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await expect(question.getByRole('button', { name: 'Close' })).toBeDisabled()
+  for (const key of ['Enter', 'Escape', 'Escape', 'Escape']) await page.keyboard.press(key)
+  await expect(running).toBeFocused()
+  await page.mouse.click(5, 5)
+  await running.focus()
+  await shots(page, 'arms-removing-workbench')
+  // The arm goes offline: its list goes, the question stays and says how it ended.
+  const armsChange = () =>
+    page.evaluate(async () => {
+      const post = async (path: string, body?: object) =>
+        (
+          await fetch(`/api/v1/arms/${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: body && JSON.stringify(body),
+          })
+        ).json()
+      const { code } = await post('codes')
+      await post('join', { code, name: 'another' })
+    })
+  studioIs = ['offline']
+  await armsChange()
+  await expect(listed).toHaveCount(0)
+  await expect(running).toBeVisible()
+  fail()
   await expect(question.getByRole('alert')).toHaveText('The arm is asleep.')
+  await expect(question.getByRole('button', { name: 'Remove', exact: true })).toBeFocused()
+  expect(removals).toBe(1)
+  await shots(page, 'arms-remove-workbench-failed')
+  await page.keyboard.press('Escape')
+  await expect(question).toHaveCount(0)
+  await expect(studio).toBeFocused()
+
+  studioIs = ['online', { workbenches: 'ready' }]
+  await armsChange()
+  await studio.getByRole('button', { name: 'Remove workbench build of Side project' }).press('Enter')
   await question.getByRole('button', { name: 'Remove', exact: true }).press('Enter')
   await expect(question).toHaveCount(0)
   await expect(listed).toHaveCount(1)

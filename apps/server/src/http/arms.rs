@@ -19,7 +19,7 @@ use crate::http::{ApiError, ApiResult, AppState};
 use crate::runtime::crab::home_of;
 use crate::types::{
     API_VERSION, ArmCodeResponse, ArmId, ArmName, ArmsResponse, JoinRequest, JoinResponse,
-    RetryPolicy, SpaceId, WorkbenchName, WorkbenchesResponse,
+    RetryPolicy, SandboxId, SpaceId, WorkbenchName, WorkbenchesResponse,
 };
 
 /// The longest body of a join: a code and a name of 80 characters, each written as `\u` escapes.
@@ -73,15 +73,17 @@ pub(super) async fn list_workbenches_handler(
     }))
 }
 
-/// Also well when there is none any more: the arm may have restarted since the page loaded.
+/// Also well when it is gone: the arm may have restarted since the page loaded, and the name may be
+/// another workbench's.
 pub(super) async fn remove_workbench_handler(
     State(state): State<AppState>,
-    Path((arm, space, name)): Path<(ArmId, SpaceId, WorkbenchName)>,
+    Path((arm, space, name, id)): Path<(ArmId, SpaceId, WorkbenchName, SandboxId)>,
 ) -> Result<StatusCode, ApiError> {
     // Before the space's id becomes a part of a path.
     find_space(&state, &space)?;
     let home = home_of(&state.data_dir, &space);
-    let removing = (state.arms).remove_workbench(WorkbenchId { arm, space, name }, home);
+    let workbench = WorkbenchId { arm, space, name };
+    let removing = state.arms.remove_workbench(workbench, Some(id), home);
     timeout(ARM_WAIT, removing)
         .await
         .map_err(|_| {
@@ -97,7 +99,8 @@ fn arm_failed(why: impl std::fmt::Display) -> ApiError {
     ApiError::new(
         StatusCode::BAD_GATEWAY,
         "arm_failed",
-        why,
+        // The page shows it as plain text, and backticks are for the agents, who read it too.
+        why.to_string().replace('`', ""),
         RetryPolicy::Safe,
     )
 }

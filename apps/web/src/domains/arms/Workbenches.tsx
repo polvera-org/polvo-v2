@@ -7,37 +7,52 @@ import { When } from '../extensions/When'
 import { ARMS_CHANGED } from './arms'
 
 /**
- * The workbenches that all spaces have on an online arm. Each arm answers for itself, so a slow one holds
- * up only its own row. `spaceId` is the open space, whose stream says when to look again.
+ * The workbenches that all spaces have on an arm, while it is ready for them. Each arm answers for itself,
+ * so a slow one holds up only its own row. `spaceId` is the open space, whose stream says when to look again.
  */
 export function Workbenches({ arm, spaceId }: { arm: Arm; spaceId: string }) {
-  const load = useCallback(() => listWorkbenches(arm.id), [arm.id])
-  const [listed, setListed, failed, reload] = useSpaceData(spaceId, ARMS_CHANGED, load)
+  const ready = arm.workbenches === 'ready'
+  const [why, setWhy] = useState('')
+  const load = useCallback(
+    () =>
+      listWorkbenches(arm.id).catch((err: unknown) => {
+        setWhy(err instanceof Error ? err.message : 'Polvo did not answer.')
+        throw err
+      }),
+    [arm.id],
+  )
+  const [listed, setListed, failed, reload] = useSpaceData(ready ? spaceId : null, ARMS_CHANGED, load)
+  // The question stays until it is answered, also when the arm goes offline and its list with it.
   const [removing, setRemoving] = useState<Workbench>()
-  const [removed, setRemoved] = useState(false)
 
-  // For when the button that had the focus is gone.
   const focusArm = useCallback(() => document.getElementById(`arm-${arm.id}`)?.focus(), [arm.id])
   useEffect(() => {
-    if (!removed || removing) return
-    focusArm()
-    setRemoved(false)
-  }, [removed, removing, focusArm])
+    if (!removing) return
+    return () => {
+      // The button that asked is gone.
+      if (document.activeElement === document.body) focusArm()
+    }
+  }, [removing, focusArm])
 
   return (
-    <div className="arm-workbenches">
-      {failed ? (
-        <WorkbenchesFailed
-          reload={() => {
-            focusArm()
-            reload()
-          }}
-        />
-      ) : listed ? (
-        <WorkbenchList workbenches={listed.workbenches} remove={setRemoving} />
-      ) : (
-        <div className="bones" aria-hidden>
-          <Bone width={150} at={0.2} />
+    <>
+      {ready && (
+        <div className="arm-workbenches">
+          {failed ? (
+            <WorkbenchesFailed
+              why={why}
+              reload={() => {
+                focusArm()
+                reload()
+              }}
+            />
+          ) : listed ? (
+            <WorkbenchList workbenches={listed.workbenches} remove={setRemoving} />
+          ) : (
+            <div className="bones" aria-hidden>
+              <Bone width={150} at={0.2} />
+            </div>
+          )}
         </div>
       )}
       {removing && (
@@ -47,24 +62,21 @@ export function Workbenches({ arm, spaceId }: { arm: Arm; spaceId: string }) {
           close={() => setRemoving(undefined)}
           remove={async () => {
             await removeWorkbench(arm.id, removing)
-            setListed((now) => now && { ...now, workbenches: now.workbenches.filter((one) => !same(one, removing)) })
-            setRemoved(true)
+            setListed((now) => now && { ...now, workbenches: now.workbenches.filter(({ id }) => id !== removing.id) })
           }}
         >
           The workbench <b>{removing.name}</b> of {removing.space_name} goes away with all its files and whatever runs
           in it, also when an agent still uses it. Files that were not copied out of it are lost.
         </ConfirmRemoval>
       )}
-    </div>
+    </>
   )
 }
 
-const same = (a: Workbench, b: Workbench) => a.space_id === b.space_id && a.name === b.name
-
-function WorkbenchesFailed({ reload }: { reload: () => void }) {
+function WorkbenchesFailed({ why, reload }: { why: string; reload: () => void }) {
   return (
     <div className="workbenches-failed" role="status">
-      <small>The workbenches did not load.</small>
+      <small>{why}</small>
       <Button variant="quiet" onClick={reload}>
         Try again
       </Button>

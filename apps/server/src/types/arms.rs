@@ -4,7 +4,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::types::owner::one_line_name;
-use crate::types::{ArmId, ArmState, SpaceId};
+use crate::types::{ArmId, ArmState, SandboxId, SpaceId};
 
 /// What an arm is called: one trimmed line of 1 to 80 characters.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,6 +112,8 @@ pub struct ArmsResponse {
 /// A workbench as the owner sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workbench {
+    /// Tells it from another that had or gets its name.
+    pub id: SandboxId,
     pub name: WorkbenchName,
     pub space_id: SpaceId,
     pub space_name: String,

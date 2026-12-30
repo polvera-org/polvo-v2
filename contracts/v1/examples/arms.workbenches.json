@@ -2,6 +2,7 @@
   "v": 1,
   "workbenches": [
     {
+      "id": "sb_4f1c2a",
       "name": "build",
       "space_id": "home",
       "space_name": "Home",
@@ -9,6 +10,7 @@
       "opened_at": "2026-12-29T16:20:00.000Z"
     },
     {
+      "id": "sb_9d07be",
       "name": "ssh-measure",
       "space_id": "side-project",
       "space_name": "Side project",

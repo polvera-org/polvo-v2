@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, Datelike, SecondsFormat, Utc};
 use sandcrab_sdk::protocol::api::{
     NetworkMode, Resources, SandboxCreate, SandboxInfo, SandboxListParams,
 };
@@ -20,7 +20,7 @@ use super::ssh::NO_HOST;
 use super::ssh_folder::SshFolder;
 use super::streams::CALL_WAIT;
 use crate::sandbox::SANDBOX_TEMPLATE;
-use crate::types::{AgentId, ArmId, SpaceId, SpaceInfo, Workbench, WorkbenchName};
+use crate::types::{AgentId, ArmId, SandboxId, SpaceId, SpaceInfo, Workbench, WorkbenchName};
 
 const SPACE_LABEL: &str = "polvo.space";
 const NAME_LABEL: &str = "polvo.workbench";
@@ -113,6 +113,7 @@ impl ConnectedArms {
                     let workbench = new_workbench(labels(&id.space, Some(&id.name)), &agent);
                     let create = async |client: ServerClient| client.create(&workbench).await;
                     let made = arms.ask_sandcrab_for(CREATE_WAIT, &id.arm, create).await?;
+                    arms.changed();
                     SshFolder::open(&home)?.forget(&id.host())?;
                     (made.sandbox_id, Opened::New)
                 }
@@ -122,25 +123,34 @@ impl ConnectedArms {
                 // some. If this fails, the next open finds it and tries again.
                 let destroy = async |client: ServerClient| client.destroy(&sandbox).await;
                 let _ = arms.ask_sandcrab(&id.arm, destroy).await;
+                arms.changed();
                 SshFolder::open(&home)?.forget(&id.host())?;
                 bail!(OLD_IMAGE);
-            }
-            if opened == Opened::New {
-                arms.changed();
             }
             Ok(opened)
         });
         opening.await.context("opening the workbench failed")?
     }
 
-    /// Removes the workbench with its files, and its keys from `home`. False when there is none. It
-    /// goes on when the caller stops waiting.
-    pub async fn remove_workbench(&self, id: WorkbenchId, home: PathBuf) -> Result<bool> {
+    /// Removes the workbench with its files, and its keys from `home`. With `only`, not when the name
+    /// is another sandbox's by now. False when nothing was removed. It goes on when the caller stops
+    /// waiting.
+    pub async fn remove_workbench(
+        &self,
+        id: WorkbenchId,
+        only: Option<SandboxId>,
+        home: PathBuf,
+    ) -> Result<bool> {
         let arms = self.clone();
         let removing = tokio::spawn(async move {
             let _turn = arms.at_work.take(&id).await;
             let labels = labels(&id.space, Some(&id.name));
             let found = arms.sandboxes(&id.arm, &labels).await?;
+            if let (Some(only), Some(current)) = (&only, found.first())
+                && current.sandbox_id != only.as_str()
+            {
+                return Ok(false);
+            }
             // More than one only as `CREATE_WAIT` says.
             for SandboxInfo { sandbox_id, .. } in &found {
                 arms.ask_sandcrab(&id.arm, async |client| client.destroy(sandbox_id).await)
@@ -229,7 +239,12 @@ fn listed(sandbox: &SandboxInfo, spaces: &[SpaceInfo]) -> Option<Workbench> {
     let agent = label(OPENED_BY_LABEL);
     let agent = (space.agents.iter()).find(|known| Some(known.id.as_str()) == agent);
     let opened_at: DateTime<Utc> = sandbox.created_at.parse().ok()?;
+    // A browser cannot read a year of another length.
+    if !(0..=9999).contains(&opened_at.year()) {
+        return None;
+    }
     Some(Workbench {
+        id: sandbox.sandbox_id.as_str().into(),
         name: label(NAME_LABEL)?.parse().ok()?,
         space_id: space.id.clone(),
         space_name: space.name.clone(),

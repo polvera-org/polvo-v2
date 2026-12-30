@@ -43,6 +43,8 @@ id_types! {
     ProposalId
     /// A computer that joined this hub.
     ArmId
+    /// A sandbox on an arm, as the arm calls it. A name can come back; this does not.
+    SandboxId
     /// The name of the task's folder in `tasks/`.
     TaskId
     /// Chosen by the caller, so that a repeated request runs once.

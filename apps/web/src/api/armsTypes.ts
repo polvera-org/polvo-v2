@@ -31,6 +31,8 @@ export interface ArmsResponse {
 
 /** A sandbox that a space has on an arm. */
 export interface Workbench {
+  /** Tells it from another that had or gets its name. */
+  id: string
   name: string
   space_id: string
   space_name: string
