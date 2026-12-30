@@ -90,6 +90,7 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
         v: 1,
         arms: [
           arm('1', 'studio', 'online', { workbenches: 'ready' }),
+          arm('4', 'tower', 'online', { workbenches: 'ready' }),
           arm('3', 'mini', 'online', { workbenches: { missing: `<b>not bold</b> https://example.com/${'x'.repeat(400)}` } }),
           arm('2', 'a-computer-with-a-very-long-name-that-has-to-wrap-somewhere-on-a-phone-x', 'needs_update', {
             update: { arm_version: '0.2.1', hub_version: '0.2.2' },
@@ -98,15 +99,70 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
       },
     }),
   )
+  const workbench = (name: string, space: string, opened_by?: string) => ({
+    name,
+    space_id: space,
+    space_name: space,
+    opened_by,
+    opened_at: '2026-12-26T09:30:00.000Z',
+  })
+  let workbenches = [workbench('build', 'Home', 'Ada'), workbench('build', 'Side project')]
+  await page.route('**/api/v1/arms/1/workbenches', (route) => route.fulfill({ json: { v: 1, workbenches } }))
+  // This one takes its time, and then fails.
+  let answer = () => {}
+  const slow = new Promise<void>((done) => (answer = done))
+  await page.route('**/api/v1/arms/4/workbenches', async (route) => {
+    await slow
+    await route.fulfill({ status: 502, json: { v: 1, error: { code: 'arm_failed', message: 'No.', retry: 'safe' } } })
+  })
   await page.getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('button', { name: 'Arms', exact: true }).click()
-  await expect(page.getByText('Online', { exact: true })).toHaveCount(2)
-  await expect(page.getByText('Ready for workbenches', { exact: true })).toBeVisible()
+  await expect(page.getByText('Online', { exact: true })).toHaveCount(3)
+  await expect(page.getByText('Ready for workbenches', { exact: true })).toHaveCount(2)
   const missing = page.getByText('<b>not bold</b>')
   await expect(missing).toBeVisible()
   // Another computer's words stay in their row.
   expect(await missing.evaluate((text) => text.scrollWidth - text.clientWidth)).toBeLessThanOrEqual(0)
   await expect(page.getByText('Needs an update', { exact: true })).toBeVisible()
   await expect(page.getByText('That computer runs Polvo 0.2.1 and the hub runs Polvo 0.2.2. Update the older one.')).toBeVisible()
+
+  // The slow arm holds up nothing, and its error stays in its row.
+  const studio = page.locator('#arm-1')
+  const listed = studio.getByRole('list', { name: 'Workbenches' }).getByRole('listitem')
+  await expect(listed).toHaveCount(2)
+  await expect(listed.first()).toContainText('Home · Opened by Ada')
+  answer()
+  const tower = page.locator('#arm-4')
+  await expect(tower).toContainText('The workbenches did not load.')
   await shots(page, 'arms-states')
+  await page.unroute('**/api/v1/arms/4/workbenches')
+  await page.route('**/api/v1/arms/4/workbenches', (route) => route.fulfill({ json: { v: 1, workbenches: [] } }))
+  await tower.getByRole('button', { name: 'Try again' }).press('Enter')
+  await expect(tower).toContainText('No workbenches now.')
+  await expect(tower).toBeFocused()
+  await shots(page, 'arms-no-workbenches')
+
+  // Removed by keyboard, and only the one of that space. A failure stays in the question.
+  let removals = 0
+  await page.route('**/api/v1/arms/1/workbenches/Side%20project/build', (route) => {
+    expect(route.request().method()).toBe('DELETE')
+    if (!removals++)
+      return route.fulfill({
+        status: 502,
+        json: { v: 1, error: { code: 'arm_failed', message: 'The arm is asleep.', retry: 'safe' } },
+      })
+    workbenches = workbenches.slice(0, 1)
+    return route.fulfill({ status: 204 })
+  })
+  await studio.getByRole('button', { name: 'Remove workbench build of Side project' }).press('Enter')
+  const question = page.getByRole('dialog', { name: 'Remove build?' })
+  await expect(question).toContainText('Files that were not copied out of it are lost.')
+  await shots(page, 'arms-remove-workbench')
+  await question.getByRole('button', { name: 'Remove', exact: true }).press('Enter')
+  await expect(question.getByRole('alert')).toHaveText('The arm is asleep.')
+  await question.getByRole('button', { name: 'Remove', exact: true }).press('Enter')
+  await expect(question).toHaveCount(0)
+  await expect(listed).toHaveCount(1)
+  await expect(listed).toContainText('Home')
+  await expect(studio).toBeFocused()
 })

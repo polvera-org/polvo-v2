@@ -1,6 +1,9 @@
 import type { Arm, ArmState } from '../../api'
 import type { Space } from '../../shared/model'
 
+/** The events after which the arms and their workbenches are loaded again. */
+export const ARMS_CHANGED = ['arms.changed']
+
 export const STATES: Record<ArmState, { words: string; dot: string }> = {
   online: { words: 'Online', dot: 'connection-ok' },
   offline: { words: 'Offline', dot: 'connection-off' },

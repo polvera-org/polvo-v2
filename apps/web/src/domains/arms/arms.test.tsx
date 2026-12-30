@@ -1,17 +1,18 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
-import type { Arm } from '../../api'
+import type { Arm, Workbench } from '../../api'
 import type { Space } from '../../shared/model'
 import { ArmRow } from './ArmRow'
 import { CloneSpace } from './CloneSpace'
 import { JoinArm } from './JoinArm'
+import { WorkbenchList } from './Workbenches'
 import { armAddress, joinCommand, newArm, onlyOnThisComputer } from './arms'
 
 const studio: Arm = { id: 'a', name: 'studio', state: 'offline', joined_at: '2026-12-26T09:30:00.000Z' }
 
 it('says the state of an arm in words, and what to do for an old one', () => {
   const row = (state: Arm['state'], update?: Arm['update']) =>
-    renderToStaticMarkup(<ArmRow arm={{ ...studio, state, update }} remove={() => {}} />)
+    renderToStaticMarkup(<ArmRow arm={{ ...studio, state, update }} spaceId="s" remove={() => {}} />)
   expect(row('online')).toContain('>Online</span>')
   expect(row('offline')).toContain('>Offline</span>')
   const old = row('needs_update', { arm_version: '0.2.1', hub_version: '0.2.2' })
@@ -24,7 +25,7 @@ it('says the state of an arm in words, and what to do for an old one', () => {
 
 it('says whether an online arm can run workbenches, or what is missing, as text', () => {
   const row = (workbenches?: Arm['workbenches']) =>
-    renderToStaticMarkup(<ArmRow arm={{ ...studio, state: 'online', workbenches }} remove={() => {}} />)
+    renderToStaticMarkup(<ArmRow arm={{ ...studio, state: 'online', workbenches }} spaceId="s" remove={() => {}} />)
   expect(row('ready')).toContain('>Ready for workbenches</small>')
   const missing = row({ missing: 'This computer cannot run sandboxes: <a href="https://example.com">x</a>.' })
   expect(missing).toContain('This computer cannot run sandboxes: &lt;a href=')
@@ -32,6 +33,17 @@ it('says whether an online arm can run workbenches, or what is missing, as text'
   expect(missing).not.toContain('Ready for workbenches')
   // An arm that says nothing shows as before.
   expect(row()).not.toMatch(/workbench|sandbox/i)
+})
+
+it('shows whose each workbench is, and says so when there is none', () => {
+  const list = (workbenches: Workbench[]) =>
+    renderToStaticMarkup(<WorkbenchList workbenches={workbenches} remove={() => {}} />)
+  const build = { name: 'build', space_id: 'h', space_name: 'Home', opened_by: 'Ada', opened_at: '2026-12-20T09:00:00.000Z' }
+  expect(list([build])).toContain('Home · Opened by Ada, <time')
+  expect(list([build])).toContain('aria-label="Remove workbench build of Home"')
+  // Its agent was deleted since.
+  expect(list([{ ...build, opened_by: undefined }])).toContain('Home · Opened <time')
+  expect(list([])).toBe('<small>No workbenches now.</small>')
 })
 
 it('names each copy button after what it copies', () => {
