@@ -143,7 +143,7 @@ impl ConnectedArms {
             ensure!(!outside(), OUTSIDE);
             let id = WorkbenchId::of_host(&host, space)?;
             let sandbox = self.workbench(&id).await?.context(
-                "The space has no such workbench. It ends when the arm restarts. Open it again with `open_workbench`.",
+                "The space has no such workbench. It ends when the arm restarts, and the owner or an agent of the space can remove it. Open it again with `open_workbench`.",
             )?;
             let mut sshd = SSHD.map(String::from).to_vec();
             let variables = IMAGE_VARIABLES.map(|(name, value)| format!("{name}={value}"));

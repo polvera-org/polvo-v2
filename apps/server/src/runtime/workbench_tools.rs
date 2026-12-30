@@ -94,7 +94,7 @@ pub(super) fn remove_workbench() -> Tool {
             };
             match turn.wait(
                 WORK_LIMIT,
-                turn.arms.remove_workbench(id, turn.home.clone()),
+                turn.arms.remove_workbench(id, None, turn.home.clone()),
             ) {
                 Ok(true) => ok_out(json!({ "ok": true, "removed": true })),
                 Ok(false) => ok_out(json!({
