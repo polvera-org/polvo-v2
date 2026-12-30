@@ -266,27 +266,22 @@ async fn an_agent_works_in_its_workbench_over_ssh() {
     turn.succeeds(&format!("cp /tmp/known {known} && ssh {ALONE} {host} true"))
         .await;
 
-    // Calls share the turn's connection, more at once than `sshd` takes by itself. A command whose
-    // `ssh` was killed goes on, as the tool says.
-    let sshds = turn
-        .succeeds(&format!(
-            "for n in $(seq 30); do ssh {host} 'sleep 3; echo up' & done > /tmp/shared; sleep 1.5
-             ssh {host} 'pgrep -fc [s]shd-session.*notty'; wait; grep -c up /tmp/shared"
-        ))
-        .await;
-    println!("sshd processes with 30 calls at once, and the calls that ended well: {sshds}");
-    assert!(sshds.ends_with("\n30"), "{sshds}");
-    let killed = format!(
-        "timeout 2 ssh {host} 'exec sleep 299'; ssh {host} 'pgrep -fx \"sleep 299\" && pkill -fx \"sleep 299\"'"
+    // Calls share a connection, more at once than `sshd` takes by itself. A command whose `ssh` was
+    // killed goes on, as the tool says. All in one script: an `exec` leaves no program behind, and
+    // so ends the connection too, which the shell of an agent does not.
+    let shared = format!(
+        "ssh {host} true; for n in $(seq 30); do ssh {host} 'sleep 3; echo up' & done > /tmp/shared; wait
+         grep -c up /tmp/shared; timeout 2 ssh {host} 'exec sleep 299'
+         ssh {host} 'pgrep -fxc \"sleep 299\"; pkill -fx \"sleep 299\"'; ssh -O check {host} | tr -d '\\r'"
     );
-    turn.succeeds(&killed).await;
+    let said = turn.succeeds(&shared).await;
+    assert!(said.starts_with("30\n1\nMaster running"), "{said}");
 
     // A burst that connects at once, more than the 32 that can wait for the hub: none is lost.
     let burst = format!(
         "for n in $(seq 50); do ssh {ALONE} {host} 'echo up' & done > /tmp/burst; wait; grep -c up /tmp/burst"
     );
     assert_eq!(turn.succeeds(&burst).await, "50");
-    turn.succeeds(&format!("ssh -O exit {host}")).await;
 
     // Each connection is one of 64 processes. They are held open by what they run.
     let filled = format!(
