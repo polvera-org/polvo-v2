@@ -120,7 +120,7 @@ A change to one of them takes effect the next time somebody works in the folder.
 
 What you can do: after work that you did not ask for yourself, such as a chat with messages from outside or a schedule, ask an agent that has the project, in a new chat of your own, to read the Git settings and hooks of every repository in the project, and `.claude/` and `.mcp.json`, and to tell you what they run. Do this before you go into the project with a shell or an editor or run Git there: a shell prompt or an editor may run Git by itself. The agent reads the files in its sandbox, not on your computer. If something there runs a program that you did not set up, have the agent switch it off and keep it, not delete it: tools such as Git LFS put their own there.
 
-This is a help and no proof: the agent can miss something, or be misled by what it reads. The sure way is the one [above](#a-chat-with-a-message-from-outside): an agent that answers people outside has only the projects that it needs.
+This is a help and no proof: the agent can miss something, or be misled by what it reads. An agent that answers people outside can change no project but its own, so give it only the projects that it needs, [as above](#a-chat-with-a-message-from-outside).
 
 Polvo's own Git commands on your computer run no hook of a project.
 
