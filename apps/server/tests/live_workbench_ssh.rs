@@ -267,15 +267,19 @@ async fn an_agent_works_in_its_workbench_over_ssh() {
         .await;
 
     // Calls share a connection, more at once than `sshd` takes by itself. A command whose `ssh` was
-    // killed goes on, as the tool says. All in one script: an `exec` leaves no program behind, and
-    // so ends the connection too, which the shell of an agent does not.
+    // killed goes on until the connection ends, as the tool says. All in one script: an `exec`
+    // leaves no program behind, and so ends the connection too, which the shell of an agent does
+    // not.
     let shared = format!(
         "ssh {host} true; for n in $(seq 30); do ssh {host} 'sleep 3; echo up' & done > /tmp/shared; wait
          grep -c up /tmp/shared; timeout 2 ssh {host} 'exec sleep 299'
-         ssh {host} 'pgrep -fxc \"sleep 299\"; pkill -fx \"sleep 299\"'; ssh -O check {host} | tr -d '\\r'"
+         left() {{ ssh {host} 'pgrep -fxc \"sleep 299\"'; }}
+         left; ssh -O check {host} | tr -d '\\r'; ssh -O exit {host} 2> /dev/null
+         for n in $(seq 20); do [ \"$(left)\" = 0 ] && echo gone && break; sleep 0.5; done"
     );
     let said = turn.succeeds(&shared).await;
     assert!(said.starts_with("30\n1\nMaster running"), "{said}");
+    assert!(said.ends_with("\ngone"), "{said}");
 
     // A burst that connects at once, more than the 32 that can wait for the hub: none is lost.
     let burst = format!(
