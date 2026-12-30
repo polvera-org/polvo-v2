@@ -6,23 +6,28 @@ use axum::extract::{Path, State, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use chrono::{Duration, SecondsFormat, Utc};
+use tokio::time::timeout;
 
 use crate::arms::{
     CODE_MINUTES, CodeRefusal, Goodbye, MAX_CHUNK, NEEDS_UPDATE, STREAM_HEADER, VERSION,
-    VERSION_HEADER, WORKBENCHES_HEADER,
+    VERSION_HEADER, WORKBENCHES_HEADER, WorkbenchId,
 };
 use crate::auth::{AuthService, generate_token, sha256_hex};
+use crate::http::helpers::find_space;
 use crate::http::security::accepted;
 use crate::http::{ApiError, ApiResult, AppState};
+use crate::runtime::crab::home_of;
 use crate::types::{
     API_VERSION, ArmCodeResponse, ArmId, ArmName, ArmsResponse, JoinRequest, JoinResponse,
-    RetryPolicy,
+    RetryPolicy, SpaceId, WorkbenchName, WorkbenchesResponse,
 };
 
 /// The longest body of a join: a code and a name of 80 characters, each written as `\u` escapes.
 pub(super) const MAX_JOIN_BYTES: usize = 1024;
 /// An arm sends only pings. A frame has the same limit: room for a whole one is made when it starts.
 const MAX_MESSAGE_BYTES: usize = 1024;
+/// How long the page waits for an arm.
+const ARM_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 pub(super) async fn make_code_handler(State(state): State<AppState>) -> ApiResult<ArmCodeResponse> {
     let expires_at = Utc::now() + Duration::minutes(CODE_MINUTES.into());
@@ -51,6 +56,50 @@ pub(super) async fn remove_arm_handler(
     state.arms.end(&id, Goodbye::Removed);
     state.arms.changed();
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) async fn list_workbenches_handler(
+    State(state): State<AppState>,
+    Path(arm): Path<ArmId>,
+) -> ApiResult<WorkbenchesResponse> {
+    let listing = state.arms.workbenches_of_all_spaces(&arm);
+    let listed = timeout(ARM_WAIT, listing).await;
+    let workbenches = listed
+        .map_err(|_| arm_failed("The arm did not answer in time."))?
+        .map_err(|why| arm_failed(format!("The workbenches did not load: {why:#}.")))?;
+    Ok(Json(WorkbenchesResponse {
+        v: API_VERSION,
+        workbenches,
+    }))
+}
+
+/// Also well when there is none any more: the arm may have restarted since the page loaded.
+pub(super) async fn remove_workbench_handler(
+    State(state): State<AppState>,
+    Path((arm, space, name)): Path<(ArmId, SpaceId, WorkbenchName)>,
+) -> Result<StatusCode, ApiError> {
+    // Before the space's id becomes a part of a path.
+    find_space(&state, &space)?;
+    let home = home_of(&state.data_dir, &space);
+    let removing = (state.arms).remove_workbench(WorkbenchId { arm, space, name }, home);
+    timeout(ARM_WAIT, removing)
+        .await
+        .map_err(|_| {
+            arm_failed(
+                "The arm did not finish in time and still works on it. Look again in a minute.",
+            )
+        })?
+        .map_err(|why| arm_failed(format!("Removing the workbench failed: {why:#}.")))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn arm_failed(why: impl std::fmt::Display) -> ApiError {
+    ApiError::new(
+        StatusCode::BAD_GATEWAY,
+        "arm_failed",
+        why,
+        RetryPolicy::Safe,
+    )
 }
 
 /// Trades a code for the arm's token. A code that is refused counts as a wrong try, also a used or

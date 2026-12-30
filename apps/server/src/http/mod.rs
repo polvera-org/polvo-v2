@@ -122,6 +122,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/arms", get(arms::list_arms_handler))
         .route("/api/v1/arms/codes", post(arms::make_code_handler))
         .route("/api/v1/arms/{arm_id}", delete(arms::remove_arm_handler))
+        .route(
+            "/api/v1/arms/{arm_id}/workbenches",
+            get(arms::list_workbenches_handler),
+        )
+        .route(
+            "/api/v1/arms/{arm_id}/workbenches/{space_id}/{name}",
+            delete(arms::remove_workbench_handler),
+        )
         .route("/api/v1/wiki-search", get(wiki::wiki_search_setup_handler))
         .route(
             "/api/v1/wiki-search/install",

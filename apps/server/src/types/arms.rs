@@ -4,7 +4,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::types::owner::one_line_name;
-use crate::types::{ArmId, ArmState};
+use crate::types::{ArmId, ArmState, SpaceId};
 
 /// What an arm is called: one trimmed line of 1 to 80 characters.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,8 +29,8 @@ impl TryFrom<String> for ArmName {
 }
 
 /// What a workbench is called: a label of a host name, so that `ssh` can name it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
-#[serde(transparent)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String")]
 pub struct WorkbenchName(String);
 
 impl FromStr for WorkbenchName {
@@ -47,6 +47,14 @@ impl FromStr for WorkbenchName {
             );
         }
         Ok(Self(text.to_string()))
+    }
+}
+
+impl TryFrom<String> for WorkbenchName {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
     }
 }
 
@@ -99,6 +107,24 @@ pub struct ArmsResponse {
     /// The hub's `--public-url`. Without it the page knows only the address it is open at.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub public_url: Option<String>,
+}
+
+/// A workbench as the owner sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workbench {
+    pub name: WorkbenchName,
+    pub space_id: SpaceId,
+    pub space_name: String,
+    /// The name of the agent. Nothing: the space has no agent with that id any more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opened_by: Option<String>,
+    pub opened_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WorkbenchesResponse {
+    pub v: u32,
+    pub workbenches: Vec<Workbench>,
 }
 
 // The bodies below hold a secret, so they have no `Debug`: no log can print one.

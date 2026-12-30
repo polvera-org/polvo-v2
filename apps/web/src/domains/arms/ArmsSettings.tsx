@@ -6,18 +6,17 @@ import { Button } from '../../ui/Button'
 import type { Space } from '../../shared/model'
 import { ConfirmRemoval } from '../extensions/ConfirmRemoval'
 import { ArmRow } from './ArmRow'
-import { armAddress, newArm } from './arms'
+import { ARMS_CHANGED, armAddress, newArm } from './arms'
 import { CloneSpace } from './CloneSpace'
 import { JoinArm } from './JoinArm'
 import './arms.css'
 
-const KINDS = ['arms.changed']
 // How long the hub takes a code.
 const CODE_LIFETIME_MS = 10 * 60_000
 
 /** The arms of the hub, which every space shares, and how to clone the open `space` onto one. */
 export function ArmsSettings({ space }: { space: Space }) {
-  const [listed, setListed, failed, reload] = useSpaceData(space.id, KINDS, listArms)
+  const [listed, setListed, failed, reload] = useSpaceData(space.id, ARMS_CHANGED, listArms)
   const arms = listed?.arms
   const hub = armAddress(window.location.origin, listed?.public_url)
   // The code on screen, with when each arm that was there had joined.
@@ -88,7 +87,7 @@ export function ArmsSettings({ space }: { space: Space }) {
       {!!arms?.length && (
         <ul className="arm-list">
           {arms.map((arm) => (
-            <ArmRow key={arm.id} arm={arm} remove={() => setRemoving(arm)} />
+            <ArmRow key={arm.id} arm={arm} spaceId={space.id} remove={() => setRemoving(arm)} />
           ))}
         </ul>
       )}

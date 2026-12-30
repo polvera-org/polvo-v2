@@ -2,8 +2,9 @@ import { DesktopIcon } from '@phosphor-icons/react'
 import type { Arm } from '../../api'
 import { Button } from '../../ui/Button'
 import { STATES } from './arms'
+import { Workbenches } from './Workbenches'
 
-export function ArmRow({ arm, remove }: { arm: Arm; remove: () => void }) {
+export function ArmRow({ arm, spaceId, remove }: { arm: Arm; spaceId: string; remove: () => void }) {
   const { words, dot } = STATES[arm.state]
   const joined = new Date(arm.joined_at).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
   return (
@@ -25,6 +26,7 @@ export function ArmRow({ arm, remove }: { arm: Arm; remove: () => void }) {
       <Button variant="quiet" aria-label={`Remove ${arm.name}`} onClick={remove}>
         Remove
       </Button>
+      {arm.workbenches === 'ready' && <Workbenches arm={arm} spaceId={spaceId} />}
     </li>
   )
 }

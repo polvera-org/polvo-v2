@@ -12,6 +12,7 @@ const types: Record<string, string> = {
   'arms.join.json': '{ code: string; name: string }',
   'arms.joined.json': '{ v: number; token: string }',
   'arms.list.json': 'ArmsResponse',
+  'arms.workbenches.json': 'WorkbenchesResponse',
   'auth.status.json': 'AuthStatus',
   'cancel-ack.json': 'CancelAck',
   'cancel.json': 'CancelCommand',

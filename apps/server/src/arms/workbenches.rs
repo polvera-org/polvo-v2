@@ -7,7 +7,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use sandcrab_sdk::protocol::api::{NetworkMode, Resources, SandboxCreate, SandboxListParams};
+use chrono::{DateTime, SecondsFormat, Utc};
+use sandcrab_sdk::protocol::api::{
+    NetworkMode, Resources, SandboxCreate, SandboxInfo, SandboxListParams,
+};
 use sandcrab_sdk::server_client::ServerClient;
 use tokio::sync::OwnedMutexGuard;
 
@@ -17,7 +20,7 @@ use super::ssh::NO_HOST;
 use super::ssh_folder::SshFolder;
 use super::streams::CALL_WAIT;
 use crate::sandbox::SANDBOX_TEMPLATE;
-use crate::types::{AgentId, ArmId, SpaceId, WorkbenchName};
+use crate::types::{AgentId, ArmId, SpaceId, SpaceInfo, Workbench, WorkbenchName};
 
 const SPACE_LABEL: &str = "polvo.space";
 const NAME_LABEL: &str = "polvo.workbench";
@@ -122,6 +125,9 @@ impl ConnectedArms {
                 SshFolder::open(&home)?.forget(&id.host())?;
                 bail!(OLD_IMAGE);
             }
+            if opened == Opened::New {
+                arms.changed();
+            }
             Ok(opened)
         });
         opening.await.context("opening the workbench failed")?
@@ -136,9 +142,12 @@ impl ConnectedArms {
             let labels = labels(&id.space, Some(&id.name));
             let found = arms.sandboxes(&id.arm, &labels).await?;
             // More than one only as `CREATE_WAIT` says.
-            for (sandbox, _) in &found {
-                arms.ask_sandcrab(&id.arm, async |client| client.destroy(sandbox).await)
+            for SandboxInfo { sandbox_id, .. } in &found {
+                arms.ask_sandcrab(&id.arm, async |client| client.destroy(sandbox_id).await)
                     .await?;
+            }
+            if !found.is_empty() {
+                arms.changed();
             }
             SshFolder::open(&home)?.forget(&id.host())?;
             Ok(!found.is_empty())
@@ -151,7 +160,7 @@ impl ConnectedArms {
     pub(super) async fn workbench(&self, id: &WorkbenchId) -> Result<Option<String>> {
         let labels = labels(&id.space, Some(&id.name));
         let found = self.sandboxes(&id.arm, &labels).await?;
-        Ok(found.into_iter().next().map(|(sandbox, _)| sandbox))
+        Ok(found.into_iter().next().map(|sandbox| sandbox.sandbox_id))
     }
 
     /// The names of the workbenches that a space has on an arm.
@@ -160,20 +169,36 @@ impl ConnectedArms {
         // A label with another text is none of the hub's, and no agent reads it.
         let mut names: Vec<WorkbenchName> = found
             .iter()
-            .filter_map(|(_, labels)| labels.get(NAME_LABEL)?.parse().ok())
+            .filter_map(|sandbox| sandbox.labels.get(NAME_LABEL)?.parse().ok())
             .collect();
         names.sort();
         names.dedup();
         Ok(names)
     }
 
-    /// The ids of the sandboxes on an arm that carry these labels, each with all its labels, the
-    /// oldest first.
+    /// The workbenches that all spaces of this hub have on an arm, for the owner, the oldest first.
+    pub async fn workbenches_of_all_spaces(&self, arm: &ArmId) -> Result<Vec<Workbench>> {
+        let found = self.sandboxes(arm, &BTreeMap::new()).await?;
+        let spaces = self.storage.list_spaces()?;
+        let mut workbenches: Vec<Workbench> = Vec::new();
+        for workbench in found.iter().filter_map(|sandbox| listed(sandbox, &spaces)) {
+            // More than one of a name only as `CREATE_WAIT` says, and they are removed together.
+            let same = |other: &Workbench| {
+                (&other.space_id, &other.name) == (&workbench.space_id, &workbench.name)
+            };
+            if !workbenches.iter().any(same) {
+                workbenches.push(workbench);
+            }
+        }
+        Ok(workbenches)
+    }
+
+    /// The sandboxes on an arm that carry these labels, the oldest first.
     async fn sandboxes(
         &self,
         arm: &ArmId,
         labels: &BTreeMap<String, String>,
-    ) -> Result<Vec<(String, BTreeMap<String, String>)>> {
+    ) -> Result<Vec<SandboxInfo>> {
         let wanted = SandboxListParams {
             labels: labels.clone(),
             ..Default::default()
@@ -190,10 +215,27 @@ impl ConnectedArms {
         Ok(listed
             .into_iter()
             .filter(|sandbox| carries(&sandbox.labels))
-            .map(|sandbox| (sandbox.sandbox_id, sandbox.labels))
             .take(MAX_LISTED)
             .collect())
     }
+}
+
+/// A sandbox as the owner sees it. The arm says what its labels are, so nothing of them is shown
+/// that the hub does not know: one that is no workbench of these spaces is left out.
+fn listed(sandbox: &SandboxInfo, spaces: &[SpaceInfo]) -> Option<Workbench> {
+    let label = |key: &str| sandbox.labels.get(key).map(String::as_str);
+    let space = label(SPACE_LABEL)?;
+    let space = spaces.iter().find(|known| known.id.as_str() == space)?;
+    let agent = label(OPENED_BY_LABEL);
+    let agent = (space.agents.iter()).find(|known| Some(known.id.as_str()) == agent);
+    let opened_at: DateTime<Utc> = sandbox.created_at.parse().ok()?;
+    Some(Workbench {
+        name: label(NAME_LABEL)?.parse().ok()?,
+        space_id: space.id.clone(),
+        space_name: space.name.clone(),
+        opened_by: agent.map(|agent| agent.name.clone()),
+        opened_at: opened_at.to_rfc3339_opts(SecondsFormat::Millis, true),
+    })
 }
 
 fn labels(space: &SpaceId, name: Option<&WorkbenchName>) -> BTreeMap<String, String> {
