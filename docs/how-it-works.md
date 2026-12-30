@@ -94,6 +94,37 @@ Every harness gets the same sandbox: the `general` image, up to 3 CPUs and 4 GB 
 
 An agent can read and send the secrets it has. Give it only accounts that you trust it with.
 
+### A chat with a message from outside
+
+A chat with a message from outside Polvo, and one that a schedule or a finished task starts, has less than a chat of your own, from the first such message on and also after you reply there:
+
+- It cannot delegate, start a workflow, run an action or create an agent, and it opens and removes no [workbench](#workbenches).
+- Its home is read-only, and with Claude Code it has sessions and settings of its own (both above). It does not run on [Antigravity](#harnesses).
+- It changes no skill, `SOUL.md` or `agent.yaml` ([Turns that overlap](#turns-that-overlap)).
+
+Everything else is the same. The agent writes its projects, the wiki, the tasks, the workflows and its memory, uses the network, and has its Git account and its service credentials. A workflow that you turned on for an event starts only while its file is as you approved it.
+
+So an agent that answers people outside can be talked into anything that it is able to do. Give it only the projects and accounts that it needs, best in a space of its own.
+
+### Files in a project that run by themselves
+
+Agents work in the real folders of a project, so an agent can change any file there. That includes files that a commit does not show, such as those in `.git` and the ones that Git ignores.
+
+Some of these files are run or loaded by other programs by themselves:
+
+- a Git hook in `.git/hooks`, and the programs that `.git/config` names;
+- `.claude/settings.json`, where Claude Code finds commands to run at certain moments, and `.mcp.json`, where it finds servers to start;
+- a build script, a `Makefile`, the scripts of a `package.json`, the tasks of an editor.
+
+A change to one of them takes effect the next time somebody works in the folder. For an agent's turn that is inside its sandbox. For you it is on your computer, outside any sandbox: when you commit there, build there or open the folder in Claude Code or an editor. It is the same trust as running code that an agent wrote.
+
+What you can do:
+
+- After work that you did not ask for yourself, such as a chat with messages from outside or a schedule, look at these files before you work in the project. `git status` and `git diff` show the files that Git tracks. For the rest, look in `.git/hooks` and at `.git/config`, and at ignored files such as `.claude/settings.local.json`.
+- Give an agent that answers people outside only the projects that it needs.
+
+Polvo's own Git commands on your computer run no hook of a project.
+
 ## Wiki
 
 Wiki notes live in `wiki/*.md`. Search, backlinks, related notes, create-from-missing-link, and rename preview/apply are available from Workspace.
