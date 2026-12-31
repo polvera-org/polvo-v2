@@ -47,6 +47,7 @@ it('shows only the command for an arm that cannot update itself', () => {
     expect(row).not.toContain('aria-label="Update studio"')
     expect(row).not.toContain('<details>')
     expect(row).toContain('It cannot be updated from here.')
+    expect(row).toContain('Its open workbenches end.')
     expect(row).toContain(updateCommand('0.2.9'))
   }
 })
@@ -62,7 +63,7 @@ it.each([
   ['asked', 'on and awake', 'Updating…'],
   ['waiting_for_package', 'Waiting for the package', 'Updating…'],
   ['installing', 'Installing.', 'Updating…'],
-  ['failed', 'The update failed. The disk is full.', 'Try again'],
+  ['failed', 'The update failed: The disk is full.', 'Try again'],
 ] as const)('says where an update is: %s', (state, words, button) => {
   const row = outdated({ state, message: state === 'failed' ? 'The disk is full.' : undefined })
   expect(row).toContain(words)

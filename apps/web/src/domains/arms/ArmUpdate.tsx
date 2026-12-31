@@ -7,13 +7,20 @@ import { ShownCommand } from './ShownCommand'
 
 const SAYS = {
   ready: 'You can update it from here while it is on and awake.',
-  asked:
-    'Asked. The arm hears of it within about a minute. It has to be on and awake: if this stays, look at that computer.',
+  asked: 'Asked. The arm hears within a minute if it is on and awake.',
   waiting_for_package:
     'Waiting for the package for its system, which is not there yet. The arm tries again by itself.',
   installing:
     'Installing. The arm starts again and then shows as Online. If this stays, look at that computer.',
 }
+
+// The installer starts the service of a Mac again, and leaves one that runs on Linux on the old program.
+const BY_HAND = (
+  <>
+    Run this on that computer. Its open workbenches end. On Linux, then run{' '}
+    <code>systemctl --user restart polvo-arm</code>. Stop an arm started by hand first.
+  </>
+)
 
 /** What the row of an arm that needs an update says and offers, until the arm is online again. */
 export function ArmUpdate({ arm, asked }: { arm: Arm; asked: () => void }) {
@@ -26,18 +33,18 @@ export function ArmUpdate({ arm, asked }: { arm: Arm; asked: () => void }) {
   const name = busy ? 'Updating' : state === 'failed' ? 'Try again to update' : 'Update'
   const says =
     state === 'failed'
-      ? `The update failed. ${update?.message ?? 'The arm did not say why.'}`
+      ? `The update failed: ${update?.message ?? 'the arm did not say why.'}`
       : state
         ? SAYS[state]
         : hubIsOlder
-          ? 'Update the hub: the arm then comes online by itself.'
-          : 'It cannot be updated from here. Run this on that computer, then stop the arm and start it again.'
+          ? `Update the hub to Polvo ${update?.arm_version}: the arm then comes online by itself.`
+          : <>It cannot be updated from here. {BY_HAND}</>
 
   const focusArm = useCallback(() => document.getElementById(`arm-${arm.id}`)?.focus(), [arm.id])
-  // The button goes once the arm is online: the focus it had goes to its row.
+  // All of this goes once the arm is online: the focus it had goes to its row.
   const keepFocus = useCallback(
-    (button: HTMLButtonElement) => () => {
-      if (document.activeElement === button) focusArm()
+    (shown: HTMLDivElement) => () => {
+      if (shown.contains(document.activeElement)) focusArm()
     },
     [focusArm],
   )
@@ -56,10 +63,9 @@ export function ArmUpdate({ arm, asked }: { arm: Arm; asked: () => void }) {
   return (
     <>
       {update && (
-        <div className="arm-update">
+        <div className="arm-update" ref={keepFocus}>
           {state && (
             <Button
-              ref={keepFocus}
               variant="quiet"
               // Not `disabled`, which would take the focus away.
               aria-disabled={busy || undefined}
@@ -76,7 +82,7 @@ export function ArmUpdate({ arm, asked }: { arm: Arm; asked: () => void }) {
             (state ? (
               <details>
                 <summary>Update it by hand</summary>
-                <p>Run this on that computer, then stop the arm and start it again.</p>
+                <p>{BY_HAND}</p>
                 {command}
               </details>
             ) : (
@@ -97,7 +103,7 @@ export function ArmUpdate({ arm, asked }: { arm: Arm; asked: () => void }) {
           }}
         >
           <b>{arm.name}</b> installs this hub’s version of Polvo and starts again. Its open workbenches, of every
-          space, end with their files. Files that were not copied out of them are lost.
+          space, end and their files are lost.
         </Confirm>
       )}
     </>

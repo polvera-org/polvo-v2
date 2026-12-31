@@ -57,8 +57,8 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-/* Under the button, room for the longest state, so the rows below stay where they are. */
-.arm-update > button + p {
+/* While it updates, the states change by themselves: room for the longest keeps the rows below in place. */
+.arm-update > [aria-disabled='true'] + p {
   min-height: 2lh;
 }
 .prefs .arm-update > p.arm-update-failed {
@@ -79,6 +79,10 @@
   cursor: pointer;
   color: var(--accent);
   width: fit-content;
+}
+.arm-update summary:focus-visible {
+  outline: 2px solid var(--sky);
+  outline-offset: 2px;
 }
 .prefs .arm-update details p {
   margin: 8px 0;
@@ -112,7 +116,7 @@
   .arm-update {
     padding-left: 28px;
   }
-  .arm-update > button + p {
+  .arm-update > [aria-disabled='true'] + p {
     min-height: 3lh;
   }
 }

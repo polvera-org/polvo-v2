@@ -276,20 +276,22 @@ test('an arm that needs an update is updated from its row', async ({ page }) => 
   // One that cannot do it has the command and no button, and a newer one has neither.
   const old = page.locator('#arm-2')
   await expect(old.getByRole('button', { name: /^Update/ })).toHaveCount(0)
-  await expect(old.locator('code')).toContainText('POLVO_VERSION=0.2.9')
+  await expect(old).toContainText('Its open workbenches end.')
+  await expect(old.locator('.arm-command code')).toContainText('POLVO_VERSION=0.2.9')
   const ahead = page.locator('#arm-3')
-  await expect(ahead).toContainText('Update the hub')
+  await expect(ahead).toContainText('Update the hub to Polvo 0.2.10')
   await expect(ahead.locator('code')).toHaveCount(0)
   await shots(page, 'arms-update-offered')
   await row.getByText('Update it by hand').press('Enter')
-  await expect(row.locator('code')).toContainText('install.sh')
+  await expect(row.locator('details')).toContainText('Its open workbenches end.')
+  await expect(row.locator('.arm-command code')).toContainText('install.sh')
   await shots(page, 'arms-update-by-hand')
   await row.getByText('Update it by hand').press('Enter')
 
   // It asks first, and leaving the question keeps the focus.
   await update.press('Enter')
   const question = page.getByRole('dialog', { name: 'Update studio?' })
-  await expect(question).toContainText('open workbenches, of every space, end with their files')
+  await expect(question).toContainText('open workbenches, of every space, end and their files are lost')
   await shots(page, 'arms-update-question')
   await question.getByRole('button', { name: 'Cancel' }).press('Enter')
   await expect(update).toBeFocused()
@@ -355,6 +357,13 @@ test('an arm that needs an update is updated from its row', async ({ page }) => 
   await becomes({ ...studio, state: 'online', update: undefined })
   await expect(row).toContainText('Online')
   await expect(row.getByRole('status')).toHaveCount(0)
+  await expect(row).toBeFocused()
+
+  // The same for the focus on the command by hand.
+  await becomes(arm('1', 'studio', { state: 'ready' }))
+  await row.getByText('Update it by hand').focus()
+  await becomes({ ...studio, state: 'online', update: undefined })
+  await expect(update).toHaveCount(0)
   await expect(row).toBeFocused()
 
   // Also when it comes back while the question is open.
