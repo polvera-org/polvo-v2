@@ -1,16 +1,16 @@
-import type { Agent } from '../../shared/model'
+import type { Agent, Membership } from '../../shared/model'
 
 /** What an agent is given from the lists of its space. */
 export type Grant = 'skills' | 'projects' | 'credentials'
 
-/** One item given to the agent, or taken from it. */
-export type Tick = { grant: Grant; id: string; on: boolean }
+/** One item given to the agent, or taken from it. An item of `spaces` is a space that the agent is in. */
+export type Tick = { grant: Grant | 'spaces'; id: string; on: boolean }
 
 /**
- * The changed fields of an agent, its ticks, and the spaces it should be in when those changed. A tick is one item and
- * never the whole list: the list can change in another place before the save.
+ * The changed fields of an agent, and its ticks. A tick is one item and never the whole list: the list can change in
+ * another place before the save.
  */
-export type Edits = { fields: Partial<Omit<Agent, Grant>>; ticks: Tick[]; access?: string[] }
+export type Edits = { fields: Partial<Omit<Agent, Grant>>; ticks: Tick[] }
 
 export const noEdits: Edits = { fields: {}, ticks: [] }
 
@@ -18,10 +18,17 @@ export const noEdits: Edits = { fields: {}, ticks: [] }
 export function withEdits(agent: Agent, { fields, ticks }: Edits): Agent {
   const draft = { ...agent, ...fields }
   for (const { grant, id, on } of ticks) {
+    if (grant === 'spaces') continue
     const ids = draft[grant] ?? []
     if (ids.includes(id) !== on) draft[grant] = on ? [...ids, id] : ids.filter((other) => other !== id)
   }
   return draft
+}
+
+/** The spaces that the agent is in now, with the ticks on top. A main agent cannot leave its space. */
+export function accessWith(spaces: Membership[], ticks: Tick[]): string[] {
+  const ticked = (id: string) => ticks.find((tick) => tick.grant === 'spaces' && tick.id === id)?.on
+  return spaces.filter((space) => space.main || (ticked(space.id) ?? space.assigned)).map((space) => space.id)
 }
 
 /** Edits that were not saved, by space and agent. They are still there when the editor opens again. */

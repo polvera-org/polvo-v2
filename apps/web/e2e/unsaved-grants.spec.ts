@@ -191,4 +191,78 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
     await save(page)
     expect(await has('projects')).toEqual([])
   })
+
+  test.describe('shared from another space', () => {
+    let second: string
+    let third: string
+    // The spaces of the other tests are listed too.
+    const named = (name: string) => `${name} ${space}`
+    const newSpace = async (name: string): Promise<string> =>
+      (await api('POST', '', { root_path: join(polvo.dataDir, named(name)), name: named(name) })).id
+    const scoutIn = async (id: string) =>
+      (await api('GET', `/${id}`)).agents.some((agent: { id: string }) => agent.id === 'scout')
+    const access = async (name: string) => {
+      await page.getByRole('button', { name: 'Space access' }).click()
+      await page.getByRole('option', { name: named(name) }).click()
+      await page.keyboard.press('Escape')
+    }
+
+    /** Scout is in the open space and in `second`, and its settings are open. */
+    test.beforeEach(async () => {
+      second = await newSpace('Second')
+      third = await newSpace('Third')
+      await api('POST', `/${space}/agents`, { name: 'Scout', role: 'Guide', soul: 'You are Scout.' })
+      await api('PATCH', `/${space}/agents/scout`, { space_ids: [space, second] })
+      await page.reload()
+      await settings(page, 'Agents')
+      await page.locator('.agent-picks').getByRole('button').filter({ hasText: 'Scout' }).click()
+      await expect(page.getByLabel('Role', { exact: true })).toHaveValue('Guide')
+    })
+
+    // The open space gets no event of a change that was made in another one.
+    const shareFromSecond = () =>
+      api('PATCH', `/${second}/agents/scout`, { space_ids: [space, second, third] })
+
+    test('a save of another field leaves the agent in every space', async () => {
+      await shareFromSecond()
+      await page.getByLabel('Role', { exact: true }).fill('Pilot')
+      await save(page)
+      expect(await scoutIn(third)).toBe(true)
+      expect(await scoutIn(second)).toBe(true)
+    })
+
+    test('a save of its access changes only the space that was chosen', async () => {
+      await access('Second')
+      await shareFromSecond()
+      await save(page)
+      expect(await scoutIn(second)).toBe(false)
+      expect(await scoutIn(third)).toBe(true)
+      expect(await scoutIn(space)).toBe(true)
+    })
+  })
+
+  test('an unsaved removal stays while the settings of the agent are not loaded', async () => {
+    await addSkill('delta')
+    await start({ skills: ['delta'] })
+    await group(page, 'Skills').getByRole('button', { name: 'Remove delta' }).click()
+    await settings(page, 'Space')
+
+    const details = `**/api/v1/spaces/${space}`
+    await page.route(details, (route) => route.fulfill({ status: 500, json: {} }))
+    const failed = page.waitForResponse((res) => res.url().endsWith(`/spaces/${space}`) && res.status() === 500)
+    // The event of this change makes the page read the space again.
+    await api('PATCH', `/${space}/agents/polvo`, { role: 'Lead' })
+    await failed
+    // Only the loaded details have the projects of the space.
+    await expect(group(page, 'Projects')).toHaveCount(0)
+    await settings(page, 'Agents')
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+
+    await page.unroute(details)
+    await api('PATCH', `/${space}/agents/polvo`, { role: 'Pilot' })
+    await expect(page.getByLabel('Role', { exact: true })).toHaveValue('Pilot')
+    await expect(group(page, 'Skills')).toContainText('No skills assigned.')
+    await save(page)
+    expect(await has('skills')).toEqual([])
+  })
 })

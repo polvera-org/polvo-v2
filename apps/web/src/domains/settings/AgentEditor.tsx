@@ -9,7 +9,7 @@ import type { Skill } from '../skills/skill'
 import { AgentGrants } from './AgentGrants'
 import { AgentModels } from './AgentModels'
 import type { Section } from './Settings'
-import { editsKey, noEdits, unsaved, withEdits, type Edits, type Grant } from './unsavedEdits'
+import { accessWith, editsKey, noEdits, unsaved, withEdits, type Edits, type Tick } from './unsavedEdits'
 import { Button } from '../../ui/Button'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -17,6 +17,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function AgentEditor({
   agents,
   agent,
+  loaded,
   update,
   deleteAgent,
   openChat,
@@ -31,7 +32,9 @@ export function AgentEditor({
 }: {
   agents: Agent[]
   agent: Agent
-  update: (agent: Agent, access?: string[]) => Promise<boolean>
+  /** False when only the name of the agent is known: an edit cannot be compared with its settings then. */
+  loaded: boolean
+  update: (agent: Agent, ticks: Tick[]) => Promise<boolean>
   deleteAgent: (id: string) => Promise<void>
   openChat: (thread: string) => void
   /** Shows a failure for which the editor is no longer there. */
@@ -47,7 +50,7 @@ export function AgentEditor({
   const key = editsKey(current, agent.id)
   const [edits, setEdits] = useState<Edits>(() => unsaved.get(key) ?? noEdits)
   const draft = withEdits(agent, edits)
-  const requested = edits.access ?? spaces.filter((s) => s.assigned).map((s) => s.id)
+  const access = accessWith(spaces, edits.ticks)
   /** The name that was saved last, until the next edit. */
   const [saved, setSaved] = useState<string>()
   // Another space can still wait for a change that this one has.
@@ -57,10 +60,10 @@ export function AgentEditor({
   // Remounts the personality editor, which reads its value only once.
   const [reset, setReset] = useState(0)
   const isMain = agent.id === agents[0].id
-  const access = spaces.filter((s) => s.main || requested.includes(s.id)).map((s) => s.id)
   // While it saves, an edit that equals the old agent can be an undo of what was sent.
   const changed =
     saving ||
+    (!loaded && edits !== noEdits) ||
     [...Object.keys(edits.fields), ...edits.ticks.map((t) => t.grant)].some(
       (name) => !same(draft[name as keyof Agent], agent[name as keyof Agent]),
     ) ||
@@ -80,12 +83,17 @@ export function AgentEditor({
     setSaved(undefined)
     setEdits((e) => ({ ...e, fields: { ...e.fields, ...fields } }))
   }
-  const tick = (grant: Grant, id: string, on = !draft[grant]?.includes(id)) => {
+  const tick = (
+    grant: Tick['grant'],
+    id: string,
+    on = !(grant === 'spaces' ? access : draft[grant])?.includes(id),
+  ) => {
     setSaved(undefined)
     setEdits((e) => {
       const others = e.ticks.filter((t) => t.grant !== grant || t.id !== id)
       // Back to what the agent has is no edit, unless a save is about to change that.
-      const undone = !saving && on === !!agent[grant]?.includes(id)
+      const has = grant === 'spaces' ? accessWith(spaces, []) : agent[grant]
+      const undone = loaded && !saving && on === !!has?.includes(id)
       return { ...e, ticks: undone ? others : [...others, { grant, id, on }] }
     })
   }
@@ -94,13 +102,13 @@ export function AgentEditor({
     setReset(reset + 1)
   }
   const save = () => {
-    if (saving || !draft.name.trim() || !access.length) return
+    if (saving || !draft.name.trim()) return
     const name = draft.name.trim()
     if (name !== draft.name) patch({ name })
     // The saved agent is what the server answers, even where it differs from the draft.
     const sent = { ...draft, name }
     setSaving(true)
-    void update(sent, access).then((ok) => {
+    void update(sent, edits.ticks).then((ok) => {
       setSaving(false)
       setFailed(!ok)
       if (!ok) return
@@ -110,7 +118,6 @@ export function AgentEditor({
           Object.entries(e.fields).filter(([field, value]) => !same(value, sent[field as keyof Agent])),
         ),
         ticks: e.ticks.filter((t) => !edits.ticks.includes(t)),
-        access: e.access === edits.access ? undefined : e.access,
       }))
       setSaved(name)
     })
@@ -130,7 +137,7 @@ export function AgentEditor({
         spaces={spaces}
         current={current}
         access={access}
-        setAccess={(ids) => setEdits((e) => ({ ...e, access: ids }))}
+        toggle={(id) => tick('spaces', id)}
       />
       <AgentModels agent={agent} draft={draft} patch={patch} changed={changed} choose={choose} />
       <Personality
@@ -174,12 +181,12 @@ function SpaceAccess({
   spaces,
   current,
   access,
-  setAccess,
+  toggle,
 }: {
   spaces: Membership[]
   current: string
   access: string[]
-  setAccess: (ids: string[]) => void
+  toggle: (id: string) => void
 }) {
   return (
     <section className="stack pref-group">
@@ -194,7 +201,7 @@ function SpaceAccess({
           disabled: s.main || (access.length === 1 && access.includes(s.id)),
           hint: [s.id === current ? 'Current' : '', s.main ? 'Main agent' : ''].filter(Boolean).join(' · '),
         }))}
-        change={(id) => setAccess(access.includes(id) ? access.filter((x) => x !== id) : [...access, id])}
+        change={toggle}
       />
       <p>
         Identity and personality are shared. Chats, models, skills, projects and credentials stay
