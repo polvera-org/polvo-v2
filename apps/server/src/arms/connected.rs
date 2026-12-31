@@ -9,10 +9,13 @@ use tokio::time::{Instant, timeout, timeout_at};
 
 use super::join::printable;
 use super::streams::{StreamId, Streams};
+use super::update::{Release, step_said};
 use super::workbenches::AtWork;
 use super::{GOODBYE_WAIT, PING_EVERY, REMOVED, REPLACED, SILENCE, VERSION, WORKBENCHES_READY};
 use crate::storage::Storage;
-use crate::types::{Arm, ArmId, ArmState, ArmUpdate, ArmWorkbenches};
+use crate::types::{
+    Arm, ArmId, ArmState, ArmUpdate, ArmUpdateState, ArmUpdateStep, ArmWorkbenches,
+};
 
 /// Why the hub ends the connection of an arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,14 +47,22 @@ pub(super) struct Connection {
     workbenches: Option<ArmWorkbenches>,
 }
 
+/// An arm that the hub refused for its version.
+#[derive(Clone, PartialEq)]
+struct Refused {
+    /// The version that it named, if it named one.
+    version: Option<String>,
+    /// The owner's wish for an update is a state of this, so it ends with it.
+    update: Option<ArmUpdateStep>,
+}
+
 /// The arms that are connected now. An arm is online while it is here.
 #[derive(Clone)]
 pub struct ConnectedArms {
     pub(super) storage: Storage,
     /// Who takes an arm out for a `Goodbye` also sends it.
     open: Arc<Mutex<HashMap<ArmId, Connection>>>,
-    /// The arms that were refused for their version, each with the one it named, if it named one.
-    outdated: Arc<Mutex<HashMap<ArmId, Option<String>>>>,
+    outdated: Arc<Mutex<HashMap<ArmId, Refused>>>,
     pub(super) at_work: Arc<AtWork>,
 }
 
@@ -77,34 +88,70 @@ impl ConnectedArms {
             if let Some(connection) = open.get(&arm.id) {
                 arm.state = ArmState::Online;
                 arm.workbenches.clone_from(&connection.workbenches);
-            } else if let Some(version) = outdated.get(&arm.id) {
+            } else if let Some(refused) = outdated.get(&arm.id) {
                 arm.state = ArmState::NeedsUpdate;
                 arm.update = Some(ArmUpdate {
-                    arm_version: version.clone(),
+                    arm_version: refused.version.clone(),
                     hub_version: VERSION.to_string(),
+                    step: refused.update.clone(),
                 });
             }
         }
         Ok(arms)
     }
 
-    /// Whether the hub takes an arm that names this version. One it refuses is listed as
-    /// `needs_update` until it connects with the right one.
-    pub fn takes(&self, arm: &ArmId, version: Option<&str>) -> bool {
-        // The whole rule for which versions fit: the same one exactly.
-        if version == Some(VERSION) {
-            return true;
+    /// Notes that the hub refused an arm, which takes no other version than its own. The arm is
+    /// listed as `needs_update` until it connects with the right one. `said` is what it said of an
+    /// update. True: the owner wants it to update.
+    pub fn refused(&self, arm: &ArmId, version: Option<&str>, said: Option<&[u8]>) -> bool {
+        let hub = Release::parse(VERSION);
+        let older = version
+            .and_then(Release::parse)
+            .is_some_and(|theirs| Some(theirs) < hub);
+        let mut now = Refused {
+            version: version.map(str::to_string),
+            update: said.and_then(step_said).filter(|_| older),
+        };
+        let mut outdated = self.outdated();
+        let before = outdated.get(arm);
+        // An arm that is ready says nothing new of the owner's wish, or of how the last one ended.
+        if now.update == Some(ArmUpdateState::Ready.into())
+            && let Some(update) = before.and_then(|before| before.update.clone())
+        {
+            now.update = Some(update);
         }
-        let version = version.map(str::to_string);
-        let before = self.outdated().insert(arm.clone(), version.clone());
+        let wanted = now.update.as_ref().is_some_and(is_wanted);
         // It asks again and again, which is news only the first time.
-        if before != Some(version) {
+        let news = before != Some(&now);
+        outdated.insert(arm.clone(), now);
+        drop(outdated);
+        if news {
             self.changed();
         }
-        false
+        wanted
     }
 
-    /// Ends the connection of an arm, if it has one, and forgets that it was refused.
+    /// The owner wants this arm to update itself. An error is the sentence for why it cannot.
+    pub fn ask_update(&self, arm: &ArmId) -> Result<(), &'static str> {
+        let mut outdated = self.outdated();
+        let refused = outdated.get_mut(arm).ok_or(
+            "This arm needs no update, or it has not asked the hub since the hub started. Look \
+             again in a minute.",
+        )?;
+        let update = refused.update.as_mut().ok_or(
+            "The Polvo on this arm is newer than the hub's, or too old to update itself. Update \
+             the older one by hand.",
+        )?;
+        if !is_wanted(update) {
+            *update = ArmUpdateState::Asked.into();
+            drop(outdated);
+            self.changed();
+        }
+        Ok(())
+    }
+
+    /// Ends the connection of an arm, if it has one, and forgets that it was refused and a wish to
+    /// update it.
     pub fn end(&self, arm: &ArmId, why: Goodbye) {
         self.outdated().remove(arm);
         if let Some(connection) = self.open().remove(arm) {
@@ -221,9 +268,15 @@ impl ConnectedArms {
     }
 
     /// Taken after `open` where both are held.
-    fn outdated(&self) -> MutexGuard<'_, HashMap<ArmId, Option<String>>> {
+    fn outdated(&self) -> MutexGuard<'_, HashMap<ArmId, Refused>> {
         self.outdated.lock().expect("outdated arms mutex poisoned")
     }
+}
+
+/// Whether the owner asked for it and it has not ended.
+fn is_wanted(update: &ArmUpdateStep) -> bool {
+    use ArmUpdateState::{Asked, Installing, WaitingForPackage};
+    matches!(update.state, Asked | WaitingForPackage | Installing)
 }
 
 /// The text is another computer's: it is bounded and cleaned as the arm does with the hub's.

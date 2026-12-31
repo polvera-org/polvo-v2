@@ -481,6 +481,7 @@ async fn an_arm_of_another_version_needs_an_update_until_it_has_the_right_one() 
     };
     let outdated = tokio::spawn(run_arm_as(config, "0.0.1", |_| bail!("not in this test")));
     becomes(&hub, "needs_update").await;
+    // It runs without its service, so it offers no update by itself.
     assert_eq!(
         hub.arms().await[0]["update"],
         json!({ "arm_version": "0.0.1", "hub_version": VERSION })

@@ -107,7 +107,7 @@ A hub is the Polvo that holds your spaces, your chats and the database, and runs
 
 An arm is the same `polvo` binary. It has no spaces, no login and no database of its own, and needs no model account. Without Docker and Sandcrab it does everything but run sandboxes. One computer can be an arm of one hub. It can also run a Polvo of its own beside the arm: the two have names and data folders of their own.
 
-An arm runs on a Mac with Apple Silicon or on Linux x86_64; there is no Polvo for Linux aarch64. On Linux x86_64 the installer sets an arm up as on a Mac: it installs the binary, writes `polvo-arm.service` and turns it on. The tests run `polvo arm` on Linux, but not its service, which has never run under a real systemd: the Linux column below is what the installer writes, [not yet tried](#not-yet-tried).
+An arm runs on a Mac with Apple Silicon or on Linux x86_64; there is no Polvo for Linux aarch64. On Linux x86_64 the installer sets an arm up as on a Mac: it installs the binary, writes `polvo-arm.service` and turns it on. The service ran under a real systemd only on a computer of GitHub, and [not yet from a login](#not-yet-tried).
 
 ### What the hub needs
 
@@ -161,7 +161,7 @@ Settings → Arms lists the arms of the hub, the same in every space, each with 
 | --- | --- |
 | **Online** | The arm's connection to the hub is open. The row also says **Ready for workbenches**, or [what is missing](#sandboxes-on-an-arm). An arm that is ready lists its workbenches, of every space, and **Remove** ends one with its files. |
 | **Offline** | It is not. When the arm's program stops, the hub shows this at once; when the network is cut, 30 seconds after the last ping. The arm tries again after 2 seconds, then waits twice as long after each failed try, up to a minute. So after a restart of the hub or a break in the network it comes back without you. |
-| **Needs an update** | The arm runs another version of Polvo than the hub, and the hub refuses it. The row names both versions. See [Update](#update-the-hub-and-its-arms-together). |
+| **Needs an update** | The arm runs another version of Polvo than the hub, and the hub refuses it. The row names both versions, and has **Update** when the arm can do it itself. See [Update](#update-the-hub-and-its-arms-together). |
 
 ### The arm's service
 
@@ -175,6 +175,8 @@ The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user serv
 | Start again | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.polvera.Polvo.Arm.plist` | `systemctl --user start polvo-arm` |
 
 **When it stops for good.** `polvo arm` exits with code 78 when another start cannot help: the computer has not joined, the arm was removed on the hub, or the same arm connected a second time. The log says which, and the service does not start it again. It tries once more at your next login, and stops the same way. On Linux, the unit names that exit code. launchd cannot, so on macOS the LaunchAgent runs `polvo arm` through a line of `sh` that reports 78 as success, and launchd restarts it only after a failure.
+
+**When it starts again.** After any other exit code the service starts it again. `polvo arm` ends with 75 for that when it has [updated itself](#update-the-hub-and-its-arms-together): the service then starts the new version. Both service files set `POLVO_ARM_SERVICE=1`, by which the arm knows that it is run so.
 
 **Do not run `polvo arm` by hand while the service is on.** The hub takes the new connection in place of the service's, and the service stops until your next login. To start it again, press Ctrl+C in the terminal, then run `launchctl kickstart gui/$(id -u)/org.polvera.Polvo.Arm` on macOS or `systemctl --user start polvo-arm` on Linux.
 
@@ -264,7 +266,7 @@ The test did not try the other devices of your local network. Nothing in Docker'
 
 Nothing in a workbench listens by itself. But when a program there opens a port, on anything but its `127.0.0.1`, the arm itself and every container on Docker's default network can connect to it, the other workbenches of any space among them.
 
-Lend a Linux computer only if the agents of your hub may reach all of this. On a Mac, a workbench reached the internet. The metadata address did not answer, and of the few ports tried on its gateway only DNS did. libkrun is meant to block the Mac and its local network; that is not proven.
+Lend a Linux computer only if the agents of your hub may reach all of this. On a Mac, a workbench reached the internet. The metadata address did not answer, and of the few ports tried on its gateway only DNS did. The router of the local network answered a Mac on ports 53, 80 and 443, and no workbench on two Macs. libkrun is meant to block the Mac and all of its local network; beyond the router that is [not proven](#not-yet-tried).
 
 #### Limits of a workbench
 
@@ -287,13 +289,21 @@ On Linux, `docker ps` shows a second, small container beside each sandbox, with 
 
 ### Update the hub and its arms together
 
-The hub takes only an arm of its own version. After you update the hub, install the same version on each arm, with the command of step 5 of [Join](#join) or the plain [curl command](#install-with-curl), then stop the arm's service and start it again. Until then Settings → Arms shows the arm as **Needs an update** with both versions, and the arm asks again about once a minute.
+The hub takes only an arm of its own version. After you update the hub, Settings → Arms shows each arm as **Needs an update** with both versions, and the arm asks again about once a minute. Choose **Update** in its row. No arm updates by itself, and the workbenches that are open on it end.
+
+- The arm hears of it when it asks the hub again. The hub sends no program and no address: the arm downloads the release of the hub's version from Polvo's releases on GitHub, with the installer that is built into it, and only one that is newer than its own.
+- It starts the new program once, to see that it runs there, and then puts it in the place of the old one, which stays beside it as `polvo.old`. The service starts the new one. A Polvo that serves on the same computer from the same program gets the new version at its next start.
+- A new release can lack the package of one system for some minutes. The row says so, and the arm tries again each time it asks the hub. It installs no other version.
+- When something fails, such as the download or a full disk, the old version goes on and the row says why. Choose **Update** again to try again.
+- When the hub does not answer the new version for five minutes, or the new version ends three times before that, the arm goes back to the old one and says so in its row. It stays there until you choose **Update** again.
+
+**An arm with Polvo 0.2.7 or older cannot do this, and has no Update button.** Update it one last time by hand, with the command of step 5 of [Join](#join). It also starts the arm again, so the workbenches that are open on it end. The plain [curl command](#install-with-curl) is not enough: it keeps the old service file and the old program goes on running, and the arm has no **Update** button the next time either. An arm that you start by hand, without the service, never has the button: update it by hand, then stop it and start it again.
 
 This does not update Sandcrab or the image of the sandboxes. An arm set up before Sandcrab 0.5.5 must [build the image again](#when-the-row-is-ready-and-a-workbench-does-not-open), and so must the hub for [its own image](#run-on-a-vps), or agents have no `rsync` to send files with.
 
-The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. After updating an arm, stop it and start it again.` If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
+The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. After updating an arm, stop it and start it again.` The last part is for an update by hand. If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
 
-**On a Mac, use the command of step 5 when the arm's service was installed by Polvo 0.2.4 or older.** An update of the program alone keeps the old service file, whose `PATH` has no Homebrew, and the arm then says that it does not find `mke2fs`. With `POLVO_INSTALL_ARM_SERVICE=1` the installer writes the file again and starts the service with it.
+**On a Mac, a service that Polvo 0.2.4 or older installed also has no Homebrew in its `PATH`.** An update of the program alone keeps that file, and the arm then says that it does not find `mke2fs`. With `POLVO_INSTALL_ARM_SERVICE=1` the installer writes the file again and starts the service with it.
 
 ### Remove an arm
 
@@ -331,12 +341,15 @@ On 2026-12-30 a script set up a second, new Mac, with Polvo 0.2.6. It ran the co
 
 On 2026-12-31, with Polvo 0.2.7, these worked in workbenches on both Macs: `ssh`, a project sent with `rsync`, a build of Polvo from nothing, four workbenches at once and the fifth refused. One arm was then restarted by hand, with `launchctl kickstart -k`: its workbench ended and `ssh` said so, and the workbench on the other Mac went on.
 
+On 2026-12-31 the [update from the hub](#update-the-hub-and-its-arms-together) was tried on two computers of GitHub, one with Linux and one with macOS, under a real systemd and a real launchd, with hub and arm on the same computer. The releases came from a stand-in for GitHub. The arm waited for a package that was missing, took it when it was there and came back **Online**. It went back to the old version after five minutes without its hub, and after the new one was killed three times, and took the next **Update**. After **Remove** on the hub the service left it stopped. On both systems the installer with `POLVO_INSTALL_ARM_SERVICE=1` started an arm again that ran already; that was tried without open workbenches.
+
 These were not tried:
 
+- **An update of an arm from a real release,** on a Mac that people use, with workbenches open on it.
 - **The rest of Git on an arm on a Mac.** The clone and the push above are all that was reported. Not checked there: that `git pull` and `git push` ask for nothing typed, that the Keychain holds no new entry afterwards, and a task moved by a push. Whether the `git` was Apple's or Homebrew's is not known.
 - **The LaunchAgent stopped and started by hand,** with the two `launchctl` commands of [The arm's service](#the-arms-service): that the arm goes offline when you stop it and comes back when you start it. The restart above was one command, not a stop and a later start.
-- **`polvo-arm.service` under a real systemd:** that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
-- **The rest of workbenches on a Mac:** [the steps](#set-up-a-mac) typed by hand, with an installer that takes the latest Sandcrab; step 4 there, on an arm that joined before its setup; a Mac that has libkrun from an older Sandcrab; and that a workbench cannot reach the Mac or its local network: a first try got no answer, but did not show that anything there would have answered.
+- **`polvo-arm.service` at login,** and that the arm goes offline when you stop it.
+- **The rest of workbenches on a Mac:** [the steps](#set-up-a-mac) typed by hand, with an installer that takes the latest Sandcrab; step 4 there, on an arm that joined before its setup; a Mac that has libkrun from an older Sandcrab; and that a workbench cannot reach the Mac or the devices of its local network other than the router. The Mac's own address gave no answer, but nothing was shown to listen there. No other device was tried.
 - **The steps of [Set up a Linux arm](#set-up-a-linux-arm), as written, on a computer with Docker.** A test on GitHub installs Sandcrab and builds the image the same way, and opens a workbench, uses `ssh`, `rsync` and `scp` in it and removes it on real Docker, with hub and arm in one program. With the two as separate programs, the row and both tools were tried against a stand-in for Docker, which runs no container; `ssh` was not tried there.
 - **A hub on your home network, macOS 15 or later.** The hub of the Mac above is not on its home network. macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
 

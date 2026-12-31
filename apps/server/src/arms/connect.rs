@@ -12,11 +12,13 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 
 use super::dialled::{SandcrabSocket, carry};
-use super::join::{SavedHub, hub_client, printable, refusal};
+use super::join::{ArmEnd, SavedHub, hub_client, printable, refusal};
+use super::update::{NotInstalled, SelfUpdate, failed, step_as_said};
 use super::{
-    MAX_STREAMS, NEEDS_UPDATE, PING_EVERY, REMOVED, REPLACED, SILENCE, VERSION_HEADER,
-    WORKBENCHES_HEADER, WORKBENCHES_READY,
+    MAX_STREAMS, NEEDS_UPDATE, PING_EVERY, REMOVED, REPLACED, SILENCE, UPDATE_HEADER,
+    VERSION_HEADER, WORKBENCHES_HEADER, WORKBENCHES_READY,
 };
+use crate::types::ArmUpdateState::{Installing, Ready, WaitingForPackage};
 
 /// The longest wait between two tries.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
@@ -30,8 +32,9 @@ pub(super) enum Ended {
     /// Another try cannot change it.
     ForGood(Error),
     ForNow(Error),
-    /// The hub does not take this version, until one of the two is updated.
-    Outdated(Error),
+    /// The hub does not take this version, until one of the two is updated. It names its own when the
+    /// owner wants the arm to update itself.
+    Outdated(Error, Option<String>),
 }
 
 impl<E: Into<Error>> From<E> for Ended {
@@ -41,12 +44,13 @@ impl<E: Into<Error>> From<E> for Ended {
 }
 
 /// Stays connected to the hub, and connects again when the connection is gone. It returns only
-/// with a reason that ends this for good.
+/// with a reason that ends this for good, or when an update is in the place of this program.
 pub(super) async fn stay_connected(
     saved: &SavedHub,
     version: &str,
     sandcrab: &SandcrabSocket,
-) -> Result<()> {
+    update: &SelfUpdate,
+) -> Result<ArmEnd> {
     let hub = &saved.hub;
     let dial = Dial {
         // An address that cannot be used stays so.
@@ -61,14 +65,22 @@ pub(super) async fn stay_connected(
         Ok(_) => WORKBENCHES_READY,
         Err(why) => why,
     };
+    // What the hub hears of an update. It changes only once the hub has heard it.
+    let mut step = update.first_step();
     loop {
-        let named = [(VERSION_HEADER, version), (WORKBENCHES_HEADER, workbenches)];
+        let said = step_as_said(&step);
+        let mut named = vec![(VERSION_HEADER, version), (WORKBENCHES_HEADER, workbenches)];
+        if update.has_service {
+            named.push((UPDATE_HEADER, &said));
+        }
         let ended = match dial
             .open("/api/v1/arms/connect", &named, MAX_MESSAGE_BYTES)
             .await
         {
             Ok(socket) => {
                 println!("Connected to the hub at {hub}");
+                update.answered();
+                step = Ready.into();
                 said_unreachable = false;
                 said_outdated.clear();
                 let since = Instant::now();
@@ -81,15 +93,47 @@ pub(super) async fn stay_connected(
             Err(ended) => ended,
         };
         let why = match ended {
-            Ended::ForGood(why) => return Err(why),
+            Ended::ForGood(why) => {
+                update.answered();
+                return Err(why);
+            }
             Ended::ForNow(why) => why,
-            Ended::Outdated(why) => {
+            Ended::Outdated(why, wanted) => {
+                update.answered();
                 let why = why.to_string();
                 if why != said_outdated {
                     println!("{why}");
                     said_outdated = why;
                 }
                 said_unreachable = false;
+                match (wanted.filter(|_| update.has_service), step.state) {
+                    (Some(_), Ready) => {
+                        println!("The owner asked on the hub for an update of this arm.");
+                        step = Installing.into();
+                        continue;
+                    }
+                    (Some(wanted), Installing | WaitingForPackage) => {
+                        match update.install(&wanted).await {
+                            Ok(()) => {
+                                println!("The update is installed. The arm starts again.");
+                                return Ok(ArmEnd::StartAgain);
+                            }
+                            Err(NotInstalled::NoPackageYet) if step.state == Installing => {
+                                println!("The package of the update is not there yet.");
+                                step = WaitingForPackage.into();
+                                continue;
+                            }
+                            Err(NotInstalled::NoPackageYet) => {}
+                            Err(NotInstalled::Failed(why)) => {
+                                step = failed(format!("{why:#}"));
+                                println!("The update failed: {why:#}");
+                                continue;
+                            }
+                        }
+                    }
+                    // Never at once after a failure, whatever the hub says.
+                    _ => step = Ready.into(),
+                }
                 // Only an update changes this, so there is no use in asking often.
                 sleep(wait_before_next(u32::MAX, rand::random())).await;
                 continue;
@@ -154,6 +198,10 @@ impl Dial<'_> {
             || accepted.is_none_or(|accept| accept != derive_accept_key(key.as_bytes()).as_str())
         {
             let status = response.status();
+            let wanted = response.headers().get(UPDATE_HEADER);
+            let wanted = wanted
+                .and_then(|version| version.to_str().ok())
+                .map(str::to_string);
             let (code, why) = refusal(hub, response).await;
             // A proxy in front of the hub answers 401 too, and may be put right again.
             let unknown =
@@ -161,7 +209,7 @@ impl Dial<'_> {
             return Err(if unknown {
                 Ended::ForGood(why)
             } else if code.as_deref() == Some(NEEDS_UPDATE) {
-                Ended::Outdated(why)
+                Ended::Outdated(why, wanted)
             } else {
                 Ended::ForNow(why)
             });

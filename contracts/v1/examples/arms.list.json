@@ -34,6 +34,19 @@
       "joined_at": "2026-12-26T10:00:00.000Z",
       "last_seen_at": "2026-12-26T10:40:00.000Z",
       "update": { "arm_version": "0.2.1", "hub_version": "0.2.2" }
+    },
+    {
+      "id": "c4e8a1f7-2d5b-4a63-b9f0-7e1d3c6a8b52",
+      "name": "attic",
+      "state": "needs_update",
+      "joined_at": "2026-12-26T10:30:00.000Z",
+      "last_seen_at": "2026-12-26T10:45:00.000Z",
+      "update": {
+        "arm_version": "0.2.1",
+        "hub_version": "0.2.2",
+        "state": "failed",
+        "message": "the installer said: curl: (23) Failure writing output to destination"
+      }
     }
   ]
 }

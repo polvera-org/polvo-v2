@@ -40,13 +40,16 @@ esac
 download() {
   url="$1"
   dest="$2"
+  # It gives up when nothing answers, or when the download stands still for a minute. It prints the
+  # HTTP status of the answer.
   if [ -n "${GITHUB_TOKEN:-}" ]; then
-    curl -fsSL \
+    curl -fsSL -w '%{http_code}' --connect-timeout 30 --speed-limit 1 --speed-time 60 \
       -H "Authorization: Bearer ${GITHUB_TOKEN}" \
       -H "Accept: application/octet-stream" \
       "$url" -o "$dest"
   else
-    curl -fsSL "$url" -o "$dest"
+    curl -fsSL -w '%{http_code}' --connect-timeout 30 --speed-limit 1 --speed-time 60 \
+      "$url" -o "$dest"
   fi
 }
 
@@ -81,7 +84,7 @@ else
   fi
   echo "Downloading $url"
   # A download that broke halfway leaves a part of the file: it is no package.
-  download "$url" "$tarball" || rm -f "$tarball"
+  status="$(download "$url" "$tarball")" || rm -f "$tarball"
   if [ ! -s "$tarball" ] && [ "$VERSION" = "latest" ]; then
     # A new release gets the package of each system when its build is done. Until this system's
     # is there, install the newest release that has it.
@@ -89,11 +92,16 @@ else
     if [ -n "$url" ]; then
       echo "Could not get it from the latest release, which may not have this machine's package yet."
       echo "Downloading $url"
-      download "$url" "$tarball" || rm -f "$tarball"
+      status="$(download "$url" "$tarball")" || rm -f "$tarball"
     fi
   fi
   if [ ! -s "$tarball" ]; then
     echo "Could not download $asset." >&2
+    # The release has no such file, or not yet. An arm that updates itself runs this script and tries
+    # again after a 3.
+    if [ "$status" = 404 ]; then
+      exit 3
+    fi
     exit 1
   fi
 fi

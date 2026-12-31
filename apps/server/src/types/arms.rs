@@ -4,7 +4,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::types::owner::one_line_name;
-use crate::types::{ArmId, ArmState, SandboxId, SpaceId};
+use crate::types::{ArmId, ArmState, ArmUpdateState, SandboxId, SpaceId};
 
 /// What an arm is called: one trimmed line of 1 to 80 characters.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +98,27 @@ pub struct ArmUpdate {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arm_version: Option<String>,
     pub hub_version: String,
+    /// Nothing: the arm cannot update itself to the hub's version.
+    #[serde(flatten)]
+    pub step: Option<ArmUpdateStep>,
+}
+
+/// How far the update of an arm is that the owner asks for on the hub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArmUpdateStep {
+    pub state: ArmUpdateState,
+    /// The arm's sentence for why it failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+impl From<ArmUpdateState> for ArmUpdateStep {
+    fn from(state: ArmUpdateState) -> Self {
+        Self {
+            state,
+            message: None,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]

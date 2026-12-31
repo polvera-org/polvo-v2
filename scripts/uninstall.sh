@@ -27,6 +27,9 @@ else
   echo "No Polvo binary at $BIN"
 fi
 
+# The version that an arm kept when it updated itself.
+rm -f "$BIN.old"
+
 echo "Spaces, attached projects, and the Polvo data directory were left in place."
 echo "macOS data: ~/Library/Application Support/org.polvera.Polvo"
 echo "Linux data: \${XDG_DATA_HOME:-~/.local/share}/polvo"

@@ -75,6 +75,8 @@ print_first_run_link() {
   fi
 }
 
+# An arm that updates itself runs this of the new version, with PREFIX and POLVO_NONINTERACTIVE=1: it
+# must then only put the program into the folder.
 mkdir -p "$BIN_DIR"
 install -m 755 "$SRC" "$BIN_DIR/polvo"
 

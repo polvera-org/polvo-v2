@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Result;
-use polvo::arms::{VERSION, run_arm_as};
+use polvo::arms::{ArmEnd, VERSION, run_arm_as};
 use polvo::config::ArmConfig;
 use polvo::runtime::{CrabRuntime, CrabRuntimeConfig, ToolsBridge, TurnRequest};
 use polvo::sandbox::AnsweredPort;
@@ -44,7 +44,7 @@ pub struct Computer {
     pub id: ArmId,
     pub sandboxes: FakeBackend,
     pub programs: Programs,
-    pub program: JoinHandle<Result<()>>,
+    pub program: JoinHandle<Result<ArmEnd>>,
     pub folder: TempDir,
 }
 

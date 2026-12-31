@@ -5,11 +5,13 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 macro_rules! state_types {
-    ($($(#[$doc:meta])* $name:ident { $($variant:ident = $text:literal)* })*) => {$(
+    ($($(#[$doc:meta])* $name:ident {
+        $($(#[$about:meta])* $variant:ident = $text:literal)*
+    })*) => {$(
         $(#[$doc])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
         pub enum $name {
-            $(#[serde(rename = $text)] $variant,)*
+            $($(#[$about])* #[serde(rename = $text)] $variant,)*
         }
 
         impl $name {
@@ -98,6 +100,15 @@ state_types! {
         Offline = "offline"
         Online = "online"
         NeedsUpdate = "needs_update"
+    }
+    /// How far the update of an arm from the hub is.
+    ArmUpdateState {
+        /// The owner can ask for it.
+        Ready = "ready"
+        Asked = "asked"
+        WaitingForPackage = "waiting_for_package"
+        Installing = "installing"
+        Failed = "failed"
     }
     ProposalState {
         Pending = "pending"

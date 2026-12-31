@@ -230,7 +230,10 @@ async fn a_stream_to_an_arm_that_never_reads_ends_with_its_caller() {
 }
 
 /// A computer that joined the hub at `url`.
-fn arm_of(url: &str, folder: &TempDir) -> tokio::task::JoinHandle<anyhow::Result<()>> {
+fn arm_of(
+    url: &str,
+    folder: &TempDir,
+) -> tokio::task::JoinHandle<anyhow::Result<polvo::arms::ArmEnd>> {
     let arm = folder.path().join("polvo-arm");
     std::fs::create_dir(&arm).unwrap();
     let saved = json!({ "hub": url, "token": "secret" });
