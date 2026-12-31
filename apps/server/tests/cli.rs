@@ -1,7 +1,6 @@
 mod support;
 
 use std::net::TcpListener;
-use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -45,60 +44,66 @@ fn rejects_unknown_runtime() {
 #[tokio::test]
 async fn the_server_and_an_arm_may_open_more_files_than_a_system_gives_at_first() {
     let data = tempfile::TempDir::new().unwrap();
-    let free = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = free.local_addr().unwrap().port();
-    drop(free);
-    let serve = format!("serve --no-open --runtime scripted --port {port}");
-    // Nobody answers there, so the arm tries again until it is killed.
-    let arm = format!("arm --hub http://127.0.0.1:{port} --code none");
-    for (limit, command, most) in [
-        ("-Sn 256", &serve, "10240"),
-        ("-Sn 20000", &serve, "20000"),
-        ("-n 512", &serve, "512"),
-        ("-Sn 256", &arm, "10240"),
-    ] {
+    let start = |limit: &str, command: &str| {
         let script = format!("ulimit {limit}; exec \"$0\" {command} --data-dir \"$1\"");
-        let mut polvo = Command::new("sh")
-            .args(["-c", &script, polvo_bin()])
-            .arg(data.path())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let limits = format!("/proc/{}/limits", polvo.id());
-        let mut soft = String::new();
-        for _ in 0..200 {
-            let all = std::fs::read_to_string(&limits).unwrap();
-            let line = all.lines().find(|line| line.starts_with("Max open files"));
-            soft = line.unwrap().split_whitespace().nth(3).unwrap().to_string();
-            // The shell has the limit too, before Polvo runs: a server that listens has set its own.
-            let listens = std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
-            if soft == most && (listens || command == &arm) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        polvo.kill().unwrap();
-        polvo.wait().unwrap();
-        assert_eq!(soft, most, "{limit} {command}");
+        let mut polvo = tokio::process::Command::new("sh");
+        polvo.args(["-c", &script, polvo_bin()]).arg(data.path());
+        polvo
+    };
+    let soft_limit = |polvo: &Child| {
+        let limits = format!("/proc/{}/limits", polvo.id().unwrap());
+        let all = std::fs::read_to_string(limits).unwrap();
+        let line = all.lines().find(|line| line.starts_with("Max open files"));
+        line.unwrap().split_whitespace().nth(3).unwrap().to_string()
+    };
+    // The shell has the limit too, before Polvo runs: a server that listens has set its own.
+    for (limit, most) in [
+        ("-Sn 256", "10240"),
+        ("-Sn 20000", "20000"),
+        ("-n 512", "512"),
+    ] {
+        let serve = |port| {
+            let command = format!("serve --no-open --runtime scripted --port {port}");
+            start(limit, &command)
+        };
+        let (mut polvo, _, _output) = listening(serve).await;
+        assert_eq!(soft_limit(&polvo), most, "{limit}");
+        polvo.kill().await.unwrap();
     }
+
+    // Nobody answers there, so the arm tries again until it is killed.
+    let arm = "arm --hub http://127.0.0.1:1 --code none";
+    let mut polvo = start("-Sn 256", arm)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut soft = String::new();
+    for _ in 0..200 {
+        soft = soft_limit(&polvo);
+        if soft == "10240" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(soft, "10240", "the arm");
+    polvo.kill().await.unwrap();
 }
 
 /// A server of this test that listens, its port, and its output, which has to stay open for it.
 /// An answer on the port would not show that: after the port was chosen, another test's server
 /// may have taken it, and answers before this one has written its key.
-async fn serve_demo_space(data: &Path) -> (Child, u16, Lines<BufReader<ChildStdout>>) {
+async fn listening(
+    serve: impl Fn(u16) -> tokio::process::Command,
+) -> (Child, u16, Lines<BufReader<ChildStdout>>) {
     for _ in 0..5 {
         let free = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = free.local_addr().unwrap().port();
         drop(free);
-        let mut server = tokio::process::Command::new(polvo_bin())
-            .args(["serve", "--no-open", "--runtime", "scripted"])
-            .args(["--dev-space", "demo", "--port", &port.to_string()])
-            .arg("--data-dir")
-            .arg(data)
+        // Its errors show in the output of the test, so a server that does not start says why.
+        let mut server = serve(port)
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()
             .unwrap();
@@ -109,7 +114,7 @@ async fn serve_demo_space(data: &Path) -> (Child, u16, Lines<BufReader<ChildStdo
                     return true;
                 }
             }
-            // It ended: the port was taken.
+            // It ended: the port was taken, or it says why.
             false
         };
         let listens = tokio::time::timeout(Duration::from_secs(20), listens).await;
@@ -123,7 +128,16 @@ async fn serve_demo_space(data: &Path) -> (Child, u16, Lines<BufReader<ChildStdo
 #[tokio::test]
 async fn ctrl_c_stops_the_server_while_a_page_follows_a_space() {
     let data = tempfile::TempDir::new().unwrap();
-    let (mut server, port, _output) = serve_demo_space(data.path()).await;
+    let serve = |port: u16| {
+        let mut server = tokio::process::Command::new(polvo_bin());
+        server
+            .args(["serve", "--no-open", "--runtime", "scripted"])
+            .args(["--dev-space", "demo", "--port", &port.to_string()])
+            .arg("--data-dir")
+            .arg(data.path());
+        server
+    };
+    let (mut server, port, _output) = listening(serve).await;
     let key = std::fs::read_to_string(data.path().join("install.key")).unwrap();
     let spaces = format!("http://127.0.0.1:{port}/api/v1/spaces");
     let get = |url: String| {
