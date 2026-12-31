@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type RefObject } from 'react'
 import type { ExtensionInfo, ExtensionSetup } from '../../../api'
 import type { Agent, Doc, Open } from '../../../shared/model'
 import { Bone } from '../../../ui/Bone'
@@ -17,6 +17,8 @@ type Props = {
   agents: Agent[]
   files: Doc[]
   open: Open
+  /** Set when the owner opened this setup and its address is still to be asked for. */
+  unasked: RefObject<boolean>
   saved: (next: ExtensionInfo) => void
   reload: () => Promise<void>
   /** Goes to the list. */

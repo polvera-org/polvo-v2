@@ -477,3 +477,101 @@ test('what a setup saved can be removed, also when the setup cannot go on', asyn
   await expect(page.getByRole('button', { name: /^demo/i })).toHaveCount(0)
   expect(await demo(page)).toBeUndefined()
 })
+
+// A connection that goes away while a page is open is not set up again: only the owner's click asks for an address.
+const LOST = 'No answer came in time, so Polvo does not know whether it was removed.'
+
+/** The requests for an address that the page sends from now on. */
+function asked(page: Page) {
+  const sent: string[] = []
+  page.on('request', (request) => request.url().endsWith('/extensions/demo/setup') && sent.push(request.url()))
+  return sent
+}
+
+/** The server removes the connection, and the page never gets the answer. Its time limit is short here. */
+async function loseAnswers(page: Page) {
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    AbortSignal.timeout = (ms) => timeout(ms === 30_000 ? 2_000 : ms)
+  })
+  await page.route('**/extensions/demo', async (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    await route.fetch()
+  })
+}
+
+test('when the answer to "Start over" is lost, the sentence stays to be read', async ({ page }) => {
+  await loseAnswers(page)
+  await start(page, 4327, '--public-url', 'https://polvo.example.com')
+  await openDemo(page)
+  await paste(page, 'Signing secret', SECRET)
+  await page.getByRole('button', { name: 'Start over' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Start over with Demo?' })
+  const sent = asked(page)
+  await sheet.getByRole('button', { name: 'Start over' }).click()
+  await expect(sheet.getByRole('alert')).toContainText(LOST)
+  await expect(page.getByText('Not connected: this space has nothing saved for it.')).toBeVisible()
+  await look(page, 'setup-start-over-lost')
+  await page.waitForTimeout(500)
+  await expect(sheet.getByRole('alert')).toContainText(LOST)
+  await sheet.getByRole('button', { name: 'Cancel' }).click()
+  await look(page, 'setup-not-connected')
+  expect(sent).toEqual([])
+  expect(await demo(page)).toMatchObject({ state: 'not_connected' })
+
+  await page.getByRole('button', { name: 'Set up again' }).click()
+  await expect(now(page).getByRole('heading')).toHaveText('Make the app')
+  expect(await demo(page)).toMatchObject({ state: 'in_setup' })
+})
+
+test('when the answer to "Remove connection" is lost, nothing is set up again', async ({ page }) => {
+  await loseAnswers(page)
+  await start(page, 4328, '--public-url', 'https://polvo.example.com')
+  await api(page, 'PUT', `/spaces/${spaceId}/extensions/demo`, { credentials: { token: TOKEN } })
+  await openDemo(page)
+  await page.getByRole('button', { name: 'Remove connection' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Remove the connection of' })
+  const sent = asked(page)
+  await sheet.getByRole('button', { name: 'Remove connection' }).click()
+  await expect(sheet.getByRole('alert')).toContainText(LOST)
+  await sheet.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.locator('.extension-title')).toContainText('Not connected')
+  await look(page, 'setup-removed-lost')
+  await page.waitForTimeout(500)
+  expect(sent).toEqual([])
+  expect(await demo(page)).toMatchObject({ state: 'not_connected' })
+
+  // The way back into the setup is a click.
+  await page.getByRole('button', { name: 'Open the setup' }).click()
+  await expect(now(page).getByRole('heading')).toHaveText('Make the app')
+  expect(await demo(page)).toMatchObject({ state: 'in_setup' })
+})
+
+test('a removal elsewhere leaves another tab not connected, with what was typed there', async ({ page, context }) => {
+  await start(page, 4329, '--public-url', 'https://polvo.example.com')
+  const remove = () => api(page, 'DELETE', `/spaces/${spaceId}/extensions/demo`)
+
+  // A tab at the setup.
+  const other = await context.newPage()
+  await openDemo(other)
+  await other.getByLabel('Signing secret').fill('typed-and-not-saved')
+  const sent = asked(other)
+  await remove()
+  await expect(other.getByText('Not connected: this space has nothing saved for it.')).toBeVisible()
+  await other.waitForTimeout(500)
+  expect(sent).toEqual([])
+  expect(await demo(page)).toMatchObject({ state: 'not_connected' })
+  await other.getByRole('button', { name: 'Set up again' }).click()
+  await expect(other.getByLabel('Signing secret')).toHaveValue('typed-and-not-saved')
+
+  // A tab at the page of a connected one.
+  await api(page, 'PUT', `/spaces/${spaceId}/extensions/demo`, { credentials: { token: TOKEN } })
+  await openDemo(other)
+  await expect(other.locator('.extension-title')).toContainText('Connected')
+  sent.length = 0
+  await remove()
+  await expect(other.locator('.extension-title')).toContainText('Not connected')
+  await other.waitForTimeout(500)
+  expect(sent).toEqual([])
+  expect(await demo(page)).toMatchObject({ state: 'not_connected' })
+})

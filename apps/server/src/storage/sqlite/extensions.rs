@@ -171,11 +171,14 @@ impl Storage {
         space_id: &SpaceId,
         extension_id: &ExtensionId,
     ) -> Result<bool> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
-        let n = conn.execute(
+        // The lock is free again when this statement ends, before the pages are told.
+        let n = self.conn.lock().expect("sqlite mutex poisoned").execute(
             "DELETE FROM extension_connections WHERE space_id = ?1 AND extension_id = ?2",
             params![space_id, extension_id.as_str()],
         )?;
+        if n > 0 {
+            self.announce_events(space_id);
+        }
         Ok(n > 0)
     }
 
