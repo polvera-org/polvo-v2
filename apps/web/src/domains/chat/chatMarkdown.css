@@ -176,7 +176,7 @@
   transition: opacity 0.2s;
 }
 :is(.pv-content, .trace) .pv-file-card-icon > img[data-shown] {
-  background: var(--soft);
+  background: var(--picture-ground);
   opacity: 1;
 }
 :is(.pv-content, .trace) .pv-file-card[data-preview='lines'] {
