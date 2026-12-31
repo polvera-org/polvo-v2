@@ -32,6 +32,7 @@ button:disabled {
   opacity: 0.5;
 }
 /* At work: it keeps the focus. */
+.primary[aria-disabled='true'],
 .danger[aria-disabled='true'] {
   cursor: default;
   opacity: 0.7;
