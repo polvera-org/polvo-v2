@@ -199,7 +199,7 @@ pub(super) async fn connect_handler(
             NEEDS_UPDATE,
             format!(
                 "This computer runs {theirs} and the hub runs Polvo {VERSION}. Update the older \
-                 one. After updating an arm, stop it and start it again."
+                 one. Settings → Arms on the hub says how."
             ),
         );
         let mut refusal = refusal.into_response();

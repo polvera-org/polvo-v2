@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use axum::extract::ws::{Message, WebSocket};
+use sandcrab_sdk::protocol::api::ApiError;
 use sandcrab_sdk::server_client::{ServerClient, ServerClientError};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
@@ -105,6 +106,19 @@ impl ArmStream {
             // Nothing is ever sent: this is the end of the arm's connection.
             _ = self.connected.changed() => {}
         }
+    }
+}
+
+/// Nothing when the arm refused the call because it has as many of `what` as it can have.
+pub(super) fn unless_full<T>(
+    answer: Result<T, ServerClientError>,
+    what: &str,
+) -> Result<Option<T>, ServerClientError> {
+    match answer {
+        Err(ServerClientError::Refused(ApiError::LimitExceeded(full))) if full.what == what => {
+            Ok(None)
+        }
+        answer => answer.map(Some),
     }
 }
 

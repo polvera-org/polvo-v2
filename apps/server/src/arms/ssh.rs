@@ -9,8 +9,8 @@ use anyhow::{Context, Result, bail, ensure};
 use sandcrab_sdk::StdinMode;
 use sandcrab_sdk::core::{ProcessEvent, ProcessOutput, ProcessStdin};
 use sandcrab_sdk::protocol::ProcessOpenParams;
-use sandcrab_sdk::protocol::api::{ApiError, LimitExceededData, ProcessSpawnParams};
-use sandcrab_sdk::server_client::{ServerClient, ServerClientError};
+use sandcrab_sdk::protocol::api::ProcessSpawnParams;
+use sandcrab_sdk::server_client::ServerClient;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, split};
 use tokio::time::{sleep, timeout};
 use uuid::Uuid;
@@ -19,7 +19,7 @@ use super::connected::ConnectedArms;
 use super::join::printable;
 use super::relay::MAX_CHUNK;
 use super::ssh_folder::SshFolder;
-use super::streams::CALL_WAIT;
+use super::streams::{CALL_WAIT, unless_full};
 use super::workbenches::WorkbenchId;
 use super::{GOODBYE_WAIT, MAX_PROCESSES};
 use crate::types::{ArmId, SpaceId};
@@ -180,13 +180,7 @@ impl ConnectedArms {
             open,
         };
         let started = self.ask_sandcrab(arm, async |client: ServerClient| {
-            match client.spawn(&program).await {
-                Err(ServerClientError::Refused(ApiError::LimitExceeded(LimitExceededData {
-                    what,
-                    ..
-                }))) if what == "processes" => Ok(None),
-                started => started.map(Some),
-            }
+            unless_full(client.spawn(&program).await, "processes")
         });
         started.await?.with_context(|| {
             format!(

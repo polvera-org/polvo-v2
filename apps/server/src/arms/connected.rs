@@ -120,6 +120,8 @@ impl ConnectedArms {
         {
             now.update = Some(update);
         }
+        // Also when only the arm says so: it is in the middle of an update that the owner asked for,
+        // and a hub that restarted since learns of the wish from it.
         let wanted = now.update.as_ref().is_some_and(is_wanted);
         // It asks again and again, which is news only the first time.
         let news = before != Some(&now);
@@ -139,8 +141,8 @@ impl ConnectedArms {
              again in a minute.",
         )?;
         let update = refused.update.as_mut().ok_or(
-            "The Polvo on this arm is newer than the hub's, or too old to update itself. Update \
-             the older one by hand.",
+            "This arm cannot update itself: its Polvo is newer than the hub's, is too old for \
+             that, or runs without its service. Update the older of the two by hand.",
         )?;
         if !is_wanted(update) {
             *update = ArmUpdateState::Asked.into();
