@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 import type { MessageRecord } from '../../api/types'
 import { BackendContext } from '../backend/BackendProvider'
 import { ChatLink, chatFile, LinksContext } from './ChatLink'
-import { fileKind, shortName, sizeWords } from './fileCards'
+import { fileKind, firstLines, previewKind, shortName, sizeWords } from './fileCards'
 import { cardedFiles, MessageText } from './ChatMarkdown'
 
 const projects = [{ alias: 'site', path: '/Users/ana/my site' }]
@@ -79,7 +79,7 @@ const answer = (text: string) =>
 
 /** What the card says in its `part`. */
 const text = (html: string, part: 'name' | 'about') =>
-  new RegExp(`class="pv-file-card-${part}"[^>]*>(.*?)</(?:bdi|span)>(?=<span class="pv-file-card-|</span></button>)`)
+  new RegExp(`class="pv-file-card-${part}"[^>]*>(.*?)</(?:bdi|span)>(?=<span class="pv-file-card-|</span></button>|</span><span class="pv-file-card-preview")`)
     .exec(html)![1]
     .replace(/<[^>]+>/g, '')
 
@@ -153,6 +153,34 @@ it.each([
   expect(text(html, 'name')).toBe('chart.png')
   expect(html).toContain('data-path="agents/ada/deliverables/20261226-1840-chart.png"')
   expect(text(html, 'about')).toMatch(/^Picture/)
+})
+
+it.each([
+  ['a/chart.PNG', 'picture'],
+  ['a/photo.jpeg', 'picture'],
+  ['a/report.md', 'lines'],
+  ['a/run.log', 'lines'],
+  ['a/logo.svg', undefined],
+  ['a/photo.heic', undefined],
+  ['a/data.csv', undefined],
+  ['a/main.rs', undefined],
+  ['a/page.html', undefined],
+])('previews %s as %s', (path, preview) => expect(previewKind(path)).toBe(preview))
+
+it('takes the first lines that say something, as they are written', () => {
+  expect(firstLines('---\ntitle: x\n---\n\n# Sales\r\n\n  - <b>up</b>\n\nthree\nfour')).toEqual([
+    '# Sales',
+    '  - <b>up</b>',
+    'three',
+  ])
+  expect(firstLines('\n \n')).toEqual([])
+  expect(firstLines('x'.repeat(100_000))[0]).toHaveLength(200)
+})
+
+it('makes a card with first lines taller before its file is known', () => {
+  expect(answer('[A](deliverables/a.md)')).toContain('data-preview="lines"')
+  expect(answer('[A](deliverables/a.png)')).not.toContain('data-preview')
+  expect(answer('[A](deliverables/a.pdf)')).not.toContain('data-preview')
 })
 
 it('knows which files of an answer have a card', () => {
