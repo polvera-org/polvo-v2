@@ -264,7 +264,7 @@ The test did not try the other devices of your local network. Nothing in Docker'
 
 Nothing in a workbench listens by itself. But when a program there opens a port, on anything but its `127.0.0.1`, the arm itself and every container on Docker's default network can connect to it, the other workbenches of any space among them.
 
-Lend a Linux computer only if the agents of your hub may reach all of this. On a Mac, a workbench reached the internet. The metadata address did not answer, and of the few ports tried on its gateway only DNS did. The router of the local network was not reached: on two Macs it answered the Mac itself on ports 53, 80 and 443, and answered no workbench on the same three ports. No more than that is shown. The Mac's own address gave no answer either, but nothing was shown to listen there, and the other devices of the local network were [not tried](#not-yet-tried). libkrun is meant to block the Mac and its local network; for the router that is shown, for the rest it is not proven.
+Lend a Linux computer only if the agents of your hub may reach all of this. On a Mac, a workbench reached the internet. The metadata address did not answer, and of the few ports tried on its gateway only DNS did. The router of the local network answered a Mac on ports 53, 80 and 443, and no workbench on two Macs. libkrun is meant to block the Mac and all of its local network; beyond the router that is [not proven](#not-yet-tried).
 
 #### Limits of a workbench
 
