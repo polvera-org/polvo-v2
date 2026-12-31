@@ -500,8 +500,8 @@ fn the_installer_starts_the_arm_again_on_linux_and_leaves_polvo_alone() {
 cd "$HOME" || exit 1
 for unit in "$@"; do :; done
 case "$*" in
-  *" stop "*) rm -f "$unit" ;;
-  *" restart "*) echo new > "$unit" ;;
+  *" daemon-reload") touch reloaded ;;
+  *" try-restart "*) [ ! -e "$unit" ] || [ ! -e reloaded ] || echo new > "$unit" ;;
   *" --now "*) [ -e "$unit" ] || echo new > "$unit" ;;
 esac
 "#;
@@ -527,6 +527,7 @@ esac
         fs::read_to_string(path("polvo-arm.service")).unwrap()
     };
     assert_eq!(install(), "new\n", "the first time");
+    fs::remove_file(path("reloaded")).unwrap();
     for unit in ["polvo-arm.service", "polvo.service"] {
         fs::write(path(unit), "old\n").unwrap();
     }
