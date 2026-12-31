@@ -257,3 +257,120 @@ test("a link that names an agent that is gone opens the file in the writer's fol
     await polvo.stop()
   }
 })
+
+test('a card shows a thumbnail or the first lines, and loads them only when it is looked at', async ({ page }) => {
+  const polvo = await startPolvo(4321, 40)
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await signIn(page, polvo)
+    const space = join(polvo.dataDir, 'space')
+    const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
+      headers: { Origin: polvo.url },
+      data: { root_path: space, name: 'Previews' },
+    })
+    expect(created.ok()).toBe(true)
+    const folder = join(space, 'agents/polvo/deliverables')
+    mkdirSync(folder, { recursive: true })
+    // A real picture: a sunset of two colours.
+    const png = Buffer.from(
+      await page.evaluate(() => {
+        const canvas = document.createElement('canvas')
+        canvas.width = 320
+        canvas.height = 200
+        const draw = canvas.getContext('2d')!
+        draw.fillStyle = '#f2994a'
+        draw.fillRect(0, 0, 320, 200)
+        draw.fillStyle = '#2f80ed'
+        draw.fillRect(0, 120, 320, 80)
+        return canvas.toDataURL('image/png').split(',')[1]
+      }),
+      'base64',
+    )
+    const many = Array.from({ length: 30 }, (_, i) => `n${i}.md`)
+    for (const name of many) writeFileSync(join(folder, name), `Note ${name}\n`)
+    writeFileSync(
+      join(folder, 'notes.md'),
+      '---\ntitle: x\n---\n# <img src=x onerror="document.title=1">\n\n**Sales** went [up](https://example.com)\nThird\nFourth\n',
+    )
+    writeFileSync(join(folder, 'empty.txt'), '')
+    writeFileSync(join(folder, 'long.log'), 'x'.repeat(100_001))
+    writeFileSync(join(folder, 'chart.png'), png)
+    writeFileSync(join(folder, 'broken.png'), 'not a picture')
+    writeFileSync(join(folder, 'huge.png'), Buffer.concat([png, Buffer.alloc(2_000_000)]))
+
+    const asked: string[] = []
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (url.pathname.includes('/agent-pictures/')) asked.push(url.pathname.split('/').at(-1)!)
+      else if (url.searchParams.get('path')?.startsWith('polvo/deliverables/')) asked.push(url.searchParams.get('path')!.split('/').at(-1)!)
+    })
+    // What the cards ask for waits until the test has measured them.
+    let release = () => {}
+    const held = new Promise<void>((done) => (release = done))
+    // Not the other reads: the list of files waits for those of the skills.
+    await page.route(/\/agent-pictures\/|\/file\?root=agents&path=polvo%2Fdeliverables/, async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.reload()
+
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    const composer = chat.getByRole('textbox', { name: 'Message Polvo' })
+    const send = async (names: string[]) => {
+      // The first line is the scripted agent's own, so the links start a paragraph of their own.
+      await composer.fill(`Here.\n\n${names.map((name) => `- [${name}](deliverables/${name})`).join('\n')}\n\nDone.`)
+      await chat.getByRole('button', { name: 'Send message' }).click()
+    }
+    const card = (name: string) =>
+      chat.locator(`.pv-content-chat-markdown .pv-file-card[data-path$="/deliverables/${name}"]`)
+    const preview = (name: string) => card(name).locator('.pv-file-card-preview')
+    const height = async (name: string) => (await card(name).boundingBox())!.height
+
+    await send(['notes.md', 'empty.txt', 'long.log', 'gone.md', 'chart.png', 'broken.png', 'huge.png'])
+    await expect(card('huge.png')).toContainText('Picture · 2.0 MB')
+    await expect(preview('notes.md').locator('.pv-file-card-bar')).toHaveCount(2)
+    expect(await height('notes.md')).toBe(122)
+    expect(await height('chart.png')).toBe(60)
+    release()
+
+    await expect(preview('notes.md').locator('bdi')).toHaveText([
+      '# <img src=x onerror="document.title=1">',
+      '**Sales** went [up](https://example.com)',
+      'Third',
+    ])
+    await expect(preview('notes.md').locator('img, a, strong, h1')).toHaveCount(0)
+    await expect(card('notes.md')).toHaveAccessibleName(/^notes\.md Markdown · \d+ B$/)
+    await expect(preview('empty.txt')).toHaveText('Empty file')
+    await expect(preview('long.log')).toHaveText('Too large to preview')
+    await expect(preview('gone.md')).toHaveText('No preview')
+    const picture = card('chart.png').locator('img')
+    await expect(picture).toHaveJSProperty('naturalWidth', 320)
+    await expect(picture).toHaveCSS('opacity', '1')
+    for (const name of ['broken.png', 'huge.png']) {
+      await expect(card(name).locator('img')).toHaveCount(0)
+      await expect(card(name).locator('svg')).toBeVisible()
+    }
+    for (const name of ['notes.md', 'empty.txt', 'long.log', 'gone.md']) expect(await height(name)).toBe(122)
+    for (const name of ['chart.png', 'broken.png', 'huge.png']) expect(await height(name)).toBe(60)
+    expect([...new Set(asked)].sort()).toEqual(['broken.png', 'chart.png', 'empty.txt', 'notes.md'])
+    await shots(page, 'previews')
+
+    // A file that is written again has its new lines.
+    writeFileSync(join(folder, 'empty.txt'), 'Now it says something\n')
+    await expect(preview('empty.txt')).toHaveText('Now it says something')
+
+    // Of many cards, only those that were on screen have loaded anything.
+    await send(many)
+    await expect(preview('n29.md')).toHaveText('Note n29.md')
+    asked.length = 0
+    await page.reload()
+    await expect(preview('n29.md')).toHaveText('Note n29.md')
+    await page.waitForLoadState('networkidle')
+    expect(asked).not.toContain('n0.md')
+    expect(asked.length).toBeLessThan(15)
+    await card('n0.md').scrollIntoViewIfNeeded()
+    await expect(preview('n0.md')).toHaveText('Note n0.md')
+  } finally {
+    await polvo.stop()
+  }
+})
