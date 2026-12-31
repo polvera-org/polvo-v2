@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { ArrowUpRightIcon } from '@phosphor-icons/react'
 import { PolvoApiError } from '../../api'
 import { team, type Agent, type Doc, type Membership, type Open } from '../../shared/model'
 import { MarkdownEditor, Sheet } from '../../shared/Preferences'
 import { SearchSelect } from '../../ui/SearchSelect'
 import { Identity } from '../agents/Identity'
+import { BackendContext } from '../backend/BackendProvider'
 import type { Skill } from '../skills/skill'
 import { AgentGrants } from './AgentGrants'
 import { AgentModels } from './AgentModels'
 import type { Section } from './Settings'
-import { editsKey, noEdits, unsaved, withEdits, type Edits, type Grant } from './unsavedEdits'
+import { accessWith, editsKey, noEdits, unsaved, withEdits, type Edits, type Tick } from './unsavedEdits'
 import { Button } from '../../ui/Button'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -17,6 +18,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function AgentEditor({
   agents,
   agent,
+  loaded,
   update,
   deleteAgent,
   openChat,
@@ -31,7 +33,9 @@ export function AgentEditor({
 }: {
   agents: Agent[]
   agent: Agent
-  update: (agent: Agent, access?: string[]) => Promise<boolean>
+  /** False when only the name of the agent is known. Nothing can be edited then: an edit starts from what the agent has. */
+  loaded: boolean
+  update: (agent: Agent, ticks: Tick[]) => Promise<boolean>
   deleteAgent: (id: string) => Promise<void>
   openChat: (thread: string) => void
   /** Shows a failure for which the editor is no longer there. */
@@ -47,7 +51,7 @@ export function AgentEditor({
   const key = editsKey(current, agent.id)
   const [edits, setEdits] = useState<Edits>(() => unsaved.get(key) ?? noEdits)
   const draft = withEdits(agent, edits)
-  const requested = edits.access ?? spaces.filter((s) => s.assigned).map((s) => s.id)
+  const access = accessWith(spaces, edits.ticks)
   /** The name that was saved last, until the next edit. */
   const [saved, setSaved] = useState<string>()
   // Another space can still wait for a change that this one has.
@@ -57,10 +61,10 @@ export function AgentEditor({
   // Remounts the personality editor, which reads its value only once.
   const [reset, setReset] = useState(0)
   const isMain = agent.id === agents[0].id
-  const access = spaces.filter((s) => s.main || requested.includes(s.id)).map((s) => s.id)
   // While it saves, an edit that equals the old agent can be an undo of what was sent.
   const changed =
     saving ||
+    (!loaded && edits !== noEdits) ||
     [...Object.keys(edits.fields), ...edits.ticks.map((t) => t.grant)].some(
       (name) => !same(draft[name as keyof Agent], agent[name as keyof Agent]),
     ) ||
@@ -80,12 +84,17 @@ export function AgentEditor({
     setSaved(undefined)
     setEdits((e) => ({ ...e, fields: { ...e.fields, ...fields } }))
   }
-  const tick = (grant: Grant, id: string, on = !draft[grant]?.includes(id)) => {
+  const tick = (
+    grant: Tick['grant'],
+    id: string,
+    on = !(grant === 'spaces' ? access : draft[grant])?.includes(id),
+  ) => {
     setSaved(undefined)
     setEdits((e) => {
       const others = e.ticks.filter((t) => t.grant !== grant || t.id !== id)
       // Back to what the agent has is no edit, unless a save is about to change that.
-      const undone = !saving && on === !!agent[grant]?.includes(id)
+      const has = grant === 'spaces' ? accessWith(spaces, []) : agent[grant]
+      const undone = !saving && on === !!has?.includes(id)
       return { ...e, ticks: undone ? others : [...others, { grant, id, on }] }
     })
   }
@@ -94,13 +103,13 @@ export function AgentEditor({
     setReset(reset + 1)
   }
   const save = () => {
-    if (saving || !draft.name.trim() || !access.length) return
+    if (saving || !draft.name.trim()) return
     const name = draft.name.trim()
     if (name !== draft.name) patch({ name })
     // The saved agent is what the server answers, even where it differs from the draft.
     const sent = { ...draft, name }
     setSaving(true)
-    void update(sent, access).then((ok) => {
+    void update(sent, edits.ticks).then((ok) => {
       setSaving(false)
       setFailed(!ok)
       if (!ok) return
@@ -110,62 +119,93 @@ export function AgentEditor({
           Object.entries(e.fields).filter(([field, value]) => !same(value, sent[field as keyof Agent])),
         ),
         ticks: e.ticks.filter((t) => !edits.ticks.includes(t)),
-        access: e.access === edits.access ? undefined : e.access,
       }))
       setSaved(name)
     })
   }
   return (
-    <div
-      className="agent-editor"
-      onKeyDown={(e) => {
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-          e.preventDefault()
-          save()
-        }
-      }}
-    >
-      <Identity agent={draft} patch={patch} />
-      <SpaceAccess
-        spaces={spaces}
-        current={current}
-        access={access}
-        setAccess={(ids) => setEdits((e) => ({ ...e, access: ids }))}
-      />
-      <AgentModels agent={agent} draft={draft} patch={patch} changed={changed} choose={choose} />
-      <Personality
-        key={reset}
-        draft={draft}
-        patch={patch}
-        isMain={isMain}
-        changed={changed}
-        restore={(soul) => {
-          patch({ soul })
-          setReset(reset + 1)
+    <>
+      {!loaded && <NotLoaded name={agent.name} />}
+      {/* Hidden and not gone: a save goes on, and so does a skill that is being written. */}
+      <div
+        className="agent-editor"
+        hidden={!loaded}
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault()
+            save()
+          }
         }}
-        open={open}
-      />
-      <AgentGrants
-        agent={agent}
-        agents={agents}
-        draft={draft}
-        tick={tick}
-        changed={changed}
-        spaceId={current}
-        skills={skills}
-        files={files}
-        addSkill={addSkill}
-        open={open}
-        choose={choose}
-      />
-      <DeleteAgent
-        agent={agent}
-        isMain={isMain}
-        deleteAgent={deleteAgent}
-        openChat={openChat}
-        fail={fail}
-      />
-      <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} saving={saving} failed={failed} cancel={cancel} save={save} />
+      >
+        <Identity agent={draft} patch={patch} />
+        <SpaceAccess
+          spaces={spaces}
+          current={current}
+          access={access}
+          toggle={(id) => tick('spaces', id)}
+        />
+        <AgentModels agent={agent} draft={draft} patch={patch} changed={changed} choose={choose} />
+        <Personality
+          key={reset}
+          draft={draft}
+          patch={patch}
+          isMain={isMain}
+          changed={changed}
+          restore={(soul) => {
+            patch({ soul })
+            setReset(reset + 1)
+          }}
+          open={open}
+        />
+        <AgentGrants
+          agent={agent}
+          agents={agents}
+          loaded={loaded}
+          draft={draft}
+          tick={tick}
+          changed={changed}
+          spaceId={current}
+          skills={skills}
+          files={files}
+          addSkill={addSkill}
+          open={open}
+          choose={choose}
+        />
+        <DeleteAgent
+          agent={agent}
+          isMain={isMain}
+          deleteAgent={deleteAgent}
+          openChat={openChat}
+          fail={fail}
+        />
+        <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} saving={saving} failed={failed} cancel={cancel} save={save} />
+      </div>
+    </>
+  )
+}
+
+/** Stands where the settings of the agent will be. */
+function NotLoaded({ name }: { name: string }) {
+  const { detailError, refresh } = useContext(BackendContext)
+  const [trying, setTrying] = useState(false)
+  if (!detailError)
+    return (
+      <p className="agent-editor" role="status">
+        Loading the settings of {name}…
+      </p>
+    )
+  return (
+    <div className="agent-editor pref-empty" role="alert">
+      <span>The settings of {name} did not load.</span>
+      <Button
+        variant="quiet"
+        onClick={() => {
+          setTrying(true)
+          void refresh().finally(() => setTrying(false))
+        }}
+      >
+        {trying ? 'Loading…' : 'Try again'}
+      </Button>
     </div>
   )
 }
@@ -174,12 +214,12 @@ function SpaceAccess({
   spaces,
   current,
   access,
-  setAccess,
+  toggle,
 }: {
   spaces: Membership[]
   current: string
   access: string[]
-  setAccess: (ids: string[]) => void
+  toggle: (id: string) => void
 }) {
   return (
     <section className="stack pref-group">
@@ -194,7 +234,7 @@ function SpaceAccess({
           disabled: s.main || (access.length === 1 && access.includes(s.id)),
           hint: [s.id === current ? 'Current' : '', s.main ? 'Main agent' : ''].filter(Boolean).join(' · '),
         }))}
-        change={(id) => setAccess(access.includes(id) ? access.filter((x) => x !== id) : [...access, id])}
+        change={toggle}
       />
       <p>
         Identity and personality are shared. Chats, models, skills, projects and credentials stay

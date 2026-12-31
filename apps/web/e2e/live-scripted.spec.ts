@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn, startPolvo, type Polvo } from './polvo'
 
@@ -209,6 +210,18 @@ test.describe.serial('Live scripted backend integration', () => {
   })
 
   test('enumerates the six destinations and Settings sections on desktop and a narrow screen', async () => {
+    // The dev space has no folder, so its agents have no settings to show.
+    const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
+      headers: { Origin: polvo.url },
+      data: { name: 'With settings', root_path: join(polvo.home, 'with-settings') },
+    })
+    expect(created.ok(), await created.text()).toBe(true)
+    const open = async (space: string) => {
+      await page.evaluate((id) => localStorage.setItem('pv2.live-space', JSON.stringify(id)), space)
+      await page.reload()
+    }
+    await open((await created.json()).id)
+
     const mainNav = page.getByRole('navigation', { name: 'Main' })
     await expect(mainNav.getByRole('button')).toHaveCount(7)
     await expect(page.getByText('Live space')).toHaveCount(0)
@@ -226,6 +239,7 @@ test.describe.serial('Live scripted backend integration', () => {
     // On a phone the rail is the bar at the bottom.
     await expect(page.locator('nav.dock')).toHaveCount(0)
     await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('button')).toHaveCount(7)
+    await expect(page.getByRole('button', { name: 'Space access' })).toBeVisible()
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     )
@@ -234,6 +248,7 @@ test.describe.serial('Live scripted backend integration', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.keyboard.press('Tab')
     await page.setViewportSize({ width: 1440, height: 900 })
+    await open('space_s1')
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Workspace' }).click()
   })
 

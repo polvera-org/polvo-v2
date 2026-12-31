@@ -24,6 +24,7 @@ import { AgentPicker } from './AgentPicker'
 import { AccountSettings } from './AccountSettings'
 import { AppearanceSettings } from './AppearanceSettings'
 import { SpaceSettings } from './SpaceSettings'
+import type { Tick } from './unsavedEdits'
 import './settings.css'
 import { Button } from '../../ui/Button'
 import { Sidebar } from '../../ui/Sidebar'
@@ -44,7 +45,9 @@ export type Theme = 'light' | 'dark' | 'system'
 
 export type SettingsProps = {
   agents: Agent[]
-  update: (agent: Agent, access?: string[]) => Promise<boolean>
+  /** False when only the names of the agents are known, not their settings. */
+  loaded: boolean
+  update: (agent: Agent, ticks: Tick[]) => Promise<boolean>
   memberships: (agent: Agent) => Membership[]
   makeMain: (id: string) => void
   /** Rejects when the server keeps the agent. */
@@ -158,6 +161,7 @@ export function Settings(props: SettingsProps) {
                   openChat={props.openChat}
                   current={current}
                   spaces={props.memberships(agent)}
+                  loaded={props.loaded}
                   update={update}
                   open={open}
                   skills={skills}

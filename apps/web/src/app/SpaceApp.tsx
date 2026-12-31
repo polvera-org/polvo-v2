@@ -8,6 +8,7 @@ import { ModelContext, type Account } from '../domains/credentials/Models'
 import { resolveDefaultModel } from '../domains/credentials/modelCatalog'
 import { Overview } from '../domains/overview/Overview'
 import { Settings, type Section, type Theme } from '../domains/settings/Settings'
+import type { Tick } from '../domains/settings/unsavedEdits'
 import { listSkills, type Skill } from '../domains/skills/skill'
 import { useSkillActions } from '../domains/skills/useSkillActions'
 import { TasksPage } from '../domains/tasks/TasksPage'
@@ -50,12 +51,13 @@ export function SpaceApp({
   const backend = useContext(BackendContext)
   const space = useSpace(current)
   const { agents, docs } = space
+  const loaded = backend.detail?.id === current
   const { addAgent, removeAgent, update, makeMain, memberships } = useAgentActions({
     spaceId: current,
     agents,
     spaces,
-    loaded: backend.detail?.id === current,
-    memberships: backend.detail?.id === current ? backend.detail.memberships : undefined,
+    loaded,
+    memberships: loaded ? backend.detail?.memberships : undefined,
     refresh: space.refresh,
   })
   const name = spaces.find((s) => s.id === current)!.name
@@ -155,7 +157,8 @@ export function SpaceApp({
   }
   const agentActions = {
     memberships,
-    update: (agent: Agent, access?: string[]) => run(update(agent, access)),
+    loaded,
+    update: (agent: Agent, ticks: Tick[]) => run(update(agent, ticks)),
     makeMain: (id: string) => run(makeMain(id)),
     deleteAgent: (id: string) => removeAgent(id).then(() => setAgentId('')),
     fail: setFailure,
