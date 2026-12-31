@@ -74,6 +74,13 @@ pub async fn attach_project_handler(
                     .unwrap_or("project")
                     .to_string()
             });
+        // The page takes the end of the typed path, which can be a place and not a name.
+        if matches!(alias.as_str(), "." | ".." | "~") {
+            return Err(ApiError::fixable(
+                "project_attach_failed",
+                format!("'{alias}' cannot be the alias of a project. Choose another alias."),
+            ));
+        }
         // Agents know a project by its alias. Its folder can change only once the old one is gone.
         let slug = slug_of(&alias);
         let bindings = state

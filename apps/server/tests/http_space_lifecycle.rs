@@ -367,3 +367,38 @@ async fn a_second_folder_with_the_alias_of_a_project_is_refused_until_the_first_
     let (status, body) = add(&folder("d"), Some("日本")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }
+
+/// The page sends the end of a typed path as the alias, and `/home/ana/app/..` ends in a place, not in a name.
+#[tokio::test]
+async fn an_alias_that_means_a_folder_is_refused() {
+    let fx = Fixture::new(0);
+    let space = format!("/api/v1/spaces/{}", fx.space_id);
+    let folder = fx.tmp.path().canonicalize().unwrap().join("app");
+    std::fs::create_dir_all(&folder).unwrap();
+    for alias in [".", "..", " .. ", "~"] {
+        let body = serde_json::json!({ "local_path": folder.join("."), "alias": alias });
+        let (status, body) = fx
+            .http("POST", &format!("{space}/projects"), Some(body))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{alias:?}: {body}");
+        assert_eq!(body["error"]["code"], "project_attach_failed");
+        assert_eq!(
+            body["error"]["message"],
+            format!(
+                "'{}' cannot be the alias of a project. Choose another alias.",
+                alias.trim()
+            )
+        );
+    }
+    let (_, detail) = fx.http("GET", &space, None).await;
+    assert_eq!(detail["projects"], serde_json::json!([]));
+    assert!(!folder.join(".git").exists(), "a refusal changes no folder");
+
+    // Without an alias it is the name of the real folder.
+    let body = serde_json::json!({ "local_path": folder.join(".") });
+    let (status, body) = fx
+        .http("POST", &format!("{space}/projects"), Some(body))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["projects"][0]["alias"], "app");
+}
