@@ -348,3 +348,27 @@ describe('a code fence that was never closed', () => {
     expect(edited.save()).toBe(text)
   })
 })
+
+describe('an item taken out of a numbered list', () => {
+  const text = '1. a\n2. b\n   - n\n3. c\n4. d\n'
+  it.each<[string, (edited: ReturnType<typeof edit>) => void]>([
+    ['by the keys', ({ editor }) => void editor.commands.liftListItem('listItem')],
+    ['as plain text', ({ editor }) => void blockChoices.find(({ name }) => name === 'Text')!.turn(editor.chain()).run()],
+    ['by the list button', ({ editor }) => void editor.commands.toggleOrderedList()],
+  ])('%s, leaves those below it counting on', (_, take) => {
+    const edited = edit(text)
+    edited.caret('b')
+    take(edited)
+    expect(edited.save()).toBe('1. a\n\nb\n\n- n\n\n2. c\n3. d\n')
+    opensAgain(edited)
+    undo(edited.editor.state, edited.editor.view.dispatch)
+    expect(edited.save()).toBe(text)
+  })
+
+  it('counts on from the number that the list starts with', () => {
+    const edited = edit('5. a\n6. b\n7. c\n')
+    edited.caret('b')
+    edited.editor.commands.liftListItem('listItem')
+    expect(edited.save()).toBe('5. a\n\nb\n\n6. c\n')
+  })
+})

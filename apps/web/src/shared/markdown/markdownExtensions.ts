@@ -316,6 +316,31 @@ function linksIn(doc: EditorNode, type: MarkType) {
   return links
 }
 
+/** When an item leaves a numbered list, those below it count on from those above it. */
+const KeepCounting = Extension.create({
+  name: 'keepCounting',
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      appendTransaction: (transactions, { doc: before }, { doc, tr }) => {
+        if (!transactions.some((transaction) => transaction.docChanged)) return null
+        // For each item that was not the first of its numbered list: that list, and the items above it.
+        const were = new Map<EditorNode, { start: number; above: EditorNode[] }>()
+        before.descendants((list) => {
+          if (list.type.name !== 'orderedList') return
+          list.forEach((item, _, i) => void (i && were.set(item, { start: list.attrs.start, above: list.children.slice(0, i) })))
+        })
+        const numbered = new Set<EditorNode>()
+        doc.descendants((list) => void (list.type.name === 'orderedList' && list.forEach((item) => numbered.add(item))))
+        doc.descendants((list, pos) => {
+          const was = list.type.name === 'orderedList' && were.get(list.firstChild!)
+          if (was) tr.setNodeAttribute(pos, 'start', was.start + was.above.filter((item) => numbered.has(item)).length)
+        })
+        return tr.docChanged ? tr : null
+      },
+    }),
+  ],
+})
+
 /** The number of the block in the file that a node was made from. */
 const BlockNumber = Extension.create({
   name: 'blockNumber',
@@ -416,6 +441,7 @@ export const markdownExtensions = [
   KeepSource,
   MoveBlock,
   AddressWords,
+  KeepCounting,
   BlockNumber,
   Extension.create({ name: 'blockLooks', addProseMirrorPlugins: () => [barAtCaret, codeColours] }),
 ]
