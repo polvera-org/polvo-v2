@@ -8,6 +8,7 @@ import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
 import { mapAgentDetail, sortMainFirst } from '../agents/mapAgentDetail'
 import { FolderField } from '../files/FolderField'
+import { forgetTicks } from './unsavedEdits'
 
 /** The projects of a space with the agents that work in them, and the one way to attach one: Add project. */
 export function SpaceProjects({
@@ -33,6 +34,7 @@ export function SpaceProjects({
       for (const agent of space.agents.filter((a) => a.projects.includes(project.alias)))
         await updateAgent(space.id, agent.id, { projects: agent.projects.filter((p) => p !== project.alias) })
       await removeProject(space.id, project.id)
+      forgetTicks(space.id, 'projects', project.alias)
       await onChanged()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not remove the project')
@@ -99,6 +101,8 @@ function AddProject({
   const [path, setPath] = useState('')
   const [alias, setAlias] = useState('')
   const [ids, setIds] = useState([space.main_agent_id])
+  /** The agents that got it from this sheet, before another one failed. */
+  const [given, setGiven] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -114,8 +118,19 @@ function AddProject({
     try {
       const detail = await attachProject(space.id, path, name)
       try {
-        for (const agent of detail.agents.filter((a) => ids.includes(a.id) && !a.projects.includes(name)))
-          await updateAgent(space.id, agent.id, { projects: [...agent.projects, name] })
+        for (const agent of detail.agents) {
+          const has = agent.projects.includes(name)
+          if (ids.includes(agent.id) && !has) {
+            await updateAgent(space.id, agent.id, { projects: [...agent.projects, name] })
+            setGiven((before) => [...before, agent.id])
+          } else if (has && !ids.includes(agent.id) && given.includes(agent.id))
+            await updateAgent(space.id, agent.id, { projects: agent.projects.filter((p) => p !== name) })
+        }
+      } catch (err) {
+        const why = err instanceof Error ? err.message : ''
+        throw new Error(
+          `The project ${name} is in the space now, but its agents are not all as chosen here. Press Add to try again. ${why}`.trim(),
+        )
       } finally {
         await onChanged()
       }
@@ -141,10 +156,10 @@ function AddProject({
         </Field>
         <AgentAccess agents={agents} ids={ids} change={setIds} />
         {error && (
-        <p className="pv-error" role="alert">
-          {error}
-        </p>
-      )}
+          <p className="pv-error" role="alert">
+            {error}
+          </p>
+        )}
         <Actions label={busy ? 'Adding…' : 'Add'} disabled={!path.trim() || busy} cancel={close} />
       </form>
     </Sheet>

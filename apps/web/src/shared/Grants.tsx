@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowUpRightIcon, CheckIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
-import { Sheet, toggleId, type Resource } from './Preferences'
+import { Sheet, type Resource } from './Preferences'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 
@@ -11,7 +11,7 @@ export function Grants({
   kind,
   items,
   ids,
-  change,
+  toggle,
   create,
   inspect,
 }: {
@@ -19,7 +19,7 @@ export function Grants({
   kind: Kind
   items: Resource[]
   ids: string[]
-  change: (ids: string[]) => void
+  toggle: (id: string) => void
   /** Makes one that the space does not have yet. Projects are attached in the settings of the space. */
   create: () => void
 }) {
@@ -66,7 +66,7 @@ export function Grants({
             <Button
               variant="tool"
               aria-label={`Remove ${r?.name ?? id}`}
-              onClick={() => change(toggleId(ids, id))}
+              onClick={() => toggle(id)}
             >
               <XIcon />
             </Button>
@@ -91,7 +91,7 @@ export function Grants({
           choices={choices}
           none={!items.length}
           ids={ids}
-          change={change}
+          toggle={toggle}
           create={create}
           close={() => pick(false)}
         />
@@ -108,7 +108,7 @@ function GrantsPickerSheet({
   choices,
   none,
   ids,
-  change,
+  toggle,
   create,
   close,
 }: {
@@ -120,7 +120,7 @@ function GrantsPickerSheet({
   /** The space has none to choose from. */
   none: boolean
   ids: string[]
-  change: (ids: string[]) => void
+  toggle: (id: string) => void
   create: () => void
   close: () => void
 }) {
@@ -139,7 +139,7 @@ function GrantsPickerSheet({
               key={r.id}
               className="pref-row"
               aria-pressed={ids.includes(r.id)}
-              onClick={() => change(toggleId(ids, r.id))}
+              onClick={() => toggle(r.id)}
             >
               <span className="pref-copy">
                 <strong>{r.name}</strong>

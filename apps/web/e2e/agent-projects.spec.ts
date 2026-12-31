@@ -65,6 +65,10 @@ test.describe.serial('The projects of an agent', () => {
     await picker.getByRole('button', { name: 'Manage projects' }).click()
     await expect(page.getByRole('heading', { name: 'Space', exact: true })).toBeVisible()
     await expect(page.getByText('No projects yet')).toBeVisible()
+    // The button that led here is gone, and the keyboard goes on from the section it opened.
+    await expect(
+      page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Space', exact: true }),
+    ).toBeFocused()
   })
 
   test('the main agent gets a new project, unless others are chosen', async () => {
@@ -89,19 +93,36 @@ test.describe.serial('The projects of an agent', () => {
     await shots(page, 'space-projects')
   })
 
-  test('a refused agent keeps the sheet open, and Add tries again', async () => {
+  test('a refused agent keeps the sheet open, which says what is done, and Add makes it as chosen', async () => {
     const sheet = await addProject('docs')
-    await page.route('**/agents/polvo', (route) =>
+    const pick = (name: string) => sheet.getByRole('group', { name: 'Assigned agents' }).getByRole('button', { name })
+    await pick('Ayan').click()
+    // The first one gets it, the second is refused.
+    const order = (await (await page.request.get(`${polvo.url}/api/v1/spaces/${space}`)).json()).agents.map(
+      (agent: { id: string }) => agent.id,
+    )
+    const names: Record<string, string> = { polvo: 'Polvo', ayan: 'Ayan' }
+    const before = { [order[0]]: await projectsOf(order[0]), [order[1]]: await projectsOf(order[1]) }
+    await page.route(`**/agents/${order[1]}`, (route) =>
       route.fulfill({ status: 500, json: { v: 1, error: { code: 'internal_error', message: 'The disk is full', retry: 'safe' } } }),
     )
     await sheet.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(sheet.getByRole('alert')).toContainText('The project docs is in the space now')
     await expect(sheet.getByRole('alert')).toContainText('The disk is full')
     await expect(sheet.getByRole('textbox', { name: 'Project folder' })).toHaveValue(join(polvo.home, 'docs'))
+    expect(await projectsOf(order[0])).toEqual([...before[order[0]], 'docs'])
     await shots(page, 'add-project-refused')
-    await page.unroute('**/agents/polvo')
+    await page.unroute(`**/agents/${order[1]}`)
+
+    // The one that has it already is no longer chosen.
+    await pick(names[order[0]]).click()
     await sheet.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(sheet).toHaveCount(0)
-    expect(await projectsOf('polvo')).toEqual(['site', 'docs'])
+    expect(await projectsOf(order[0])).toEqual(before[order[0]])
+    expect(await projectsOf(order[1])).toEqual([...before[order[1]], 'docs'])
+    // The next test starts with the main agent having it.
+    for (const [id, projects] of [['polvo', ['site', 'docs']], ['ayan', ['app']]] as const)
+      await page.request.patch(`${polvo.url}/api/v1/spaces/${space}/agents/${id}`, { headers: { Origin: polvo.url }, data: { projects } })
   })
 
   test('an agent is given a project and loses it in its settings, and its chat names what it has', async () => {

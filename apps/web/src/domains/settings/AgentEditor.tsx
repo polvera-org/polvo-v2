@@ -9,7 +9,7 @@ import type { Skill } from '../skills/skill'
 import { AgentGrants } from './AgentGrants'
 import { AgentModels } from './AgentModels'
 import type { Section } from './Settings'
-import { editsKey, unsaved, type Edits } from './unsavedEdits'
+import { editsKey, noEdits, unsaved, withEdits, type Edits, type Grant } from './unsavedEdits'
 import { Button } from '../../ui/Button'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -45,8 +45,8 @@ export function AgentEditor({
   spaces: Membership[]
 }) {
   const key = editsKey(current, agent.id)
-  const [edits, setEdits] = useState<Edits>(() => unsaved.get(key) ?? { fields: {} })
-  const draft = { ...agent, ...edits.fields }
+  const [edits, setEdits] = useState<Edits>(() => unsaved.get(key) ?? noEdits)
+  const draft = withEdits(agent, edits)
   const requested = edits.access ?? spaces.filter((s) => s.assigned).map((s) => s.id)
   /** The name that was saved last, until the next edit. */
   const [saved, setSaved] = useState<string>()
@@ -61,10 +61,12 @@ export function AgentEditor({
   // While it saves, an edit that equals the old agent can be an undo of what was sent.
   const changed =
     saving ||
-    Object.entries(edits.fields).some(([name, value]) => !same(value, agent[name as keyof Agent])) ||
+    [...Object.keys(edits.fields), ...edits.ticks.map((t) => t.grant)].some(
+      (name) => !same(draft[name as keyof Agent], agent[name as keyof Agent]),
+    ) ||
     spaces.some((s) => s.assigned !== access.includes(s.id))
   // The saved agent now has every edit, so it is followed again.
-  if (!changed && (edits.access || Object.keys(edits.fields).length)) setEdits({ fields: {} })
+  if (!changed && edits !== noEdits) setEdits(noEdits)
   const [soul, setSoul] = useState(agent.soul)
   if (soul !== agent.soul) {
     setSoul(agent.soul)
@@ -78,8 +80,17 @@ export function AgentEditor({
     setSaved(undefined)
     setEdits((e) => ({ ...e, fields: { ...e.fields, ...fields } }))
   }
+  const tick = (grant: Grant, id: string, on = !draft[grant]?.includes(id)) => {
+    setSaved(undefined)
+    setEdits((e) => {
+      const others = e.ticks.filter((t) => t.grant !== grant || t.id !== id)
+      // Back to what the agent has is no edit, unless a save is about to change that.
+      const undone = !saving && on === !!agent[grant]?.includes(id)
+      return { ...e, ticks: undone ? others : [...others, { grant, id, on }] }
+    })
+  }
   const cancel = () => {
-    setEdits({ fields: {} })
+    setEdits(noEdits)
     setReset(reset + 1)
   }
   const save = () => {
@@ -98,6 +109,7 @@ export function AgentEditor({
         fields: Object.fromEntries(
           Object.entries(e.fields).filter(([field, value]) => !same(value, sent[field as keyof Agent])),
         ),
+        ticks: e.ticks.filter((t) => !edits.ticks.includes(t)),
         access: e.access === edits.access ? undefined : e.access,
       }))
       setSaved(name)
@@ -137,7 +149,7 @@ export function AgentEditor({
         agent={agent}
         agents={agents}
         draft={draft}
-        patch={patch}
+        tick={tick}
         changed={changed}
         spaceId={current}
         skills={skills}
