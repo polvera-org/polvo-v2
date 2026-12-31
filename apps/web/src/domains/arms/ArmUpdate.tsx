@@ -14,13 +14,7 @@ const SAYS = {
     'Installing. The arm starts again and then shows as Online. If this stays, look at that computer.',
 }
 
-// The installer starts the service of a Mac again, and leaves one that runs on Linux on the old program.
-const BY_HAND = (
-  <>
-    Run this on that computer. Its open workbenches end. On Linux, then run{' '}
-    <code>systemctl --user restart polvo-arm</code>. Stop an arm started by hand first.
-  </>
-)
+const BY_HAND = 'Run this on that computer. Its open workbenches end. Stop an arm started by hand first.'
 
 /** What the row of an arm that needs an update says and offers, until the arm is online again. */
 export function ArmUpdate({ arm, asked }: { arm: Arm; asked: () => void }) {
