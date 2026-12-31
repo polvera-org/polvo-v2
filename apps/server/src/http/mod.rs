@@ -204,6 +204,10 @@ pub fn build_router(state: AppState) -> Router {
             get(files::list_files_handler),
         )
         .route(
+            "/api/v1/spaces/{space_id}/agent-pictures/{*path}",
+            get(files::read_agent_picture_handler),
+        )
+        .route(
             "/api/v1/spaces/{space_id}/file",
             get(files::read_file_handler)
                 .put(files::save_file_handler)
