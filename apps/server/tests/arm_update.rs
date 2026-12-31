@@ -208,7 +208,7 @@ impl Computer {
             fs::create_dir(computer.path(made)).unwrap();
         }
         fs::write(computer.path("polvo-arm/hub.json"), saved.to_string()).unwrap();
-        fs::copy(env!("CARGO_BIN_EXE_polvo"), computer.program()).unwrap();
+        put_program(&computer.program());
         // The stand-in for the release address. It writes down what it was asked for.
         let curl = format!(
             r#"#!/bin/sh
@@ -335,9 +335,24 @@ answered 200
     }
 }
 
+/// Puts this program there. Another process writes it, as in `script`: a file that this one has open
+/// is also open in a child that another test starts at that moment, and Linux does not run a program
+/// that is open for writing.
+fn put_program(path: &Path) {
+    let copied = std::process::Command::new("cp")
+        .arg(env!("CARGO_BIN_EXE_polvo"))
+        .arg(path)
+        .status();
+    assert!(copied.unwrap().success());
+}
+
 fn script(path: &Path, text: &str) {
-    fs::write(path, text).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    let written = std::process::Command::new("sh")
+        .args(["-c", r#"printf %s "$2" > "$1" && chmod 755 "$1""#, "sh"])
+        .arg(path)
+        .arg(text)
+        .status();
+    assert!(written.unwrap().success());
 }
 
 /// A new version that says so and then does `then`.
@@ -408,7 +423,7 @@ async fn a_new_version_that_cannot_run_as_an_arm_gives_its_place_back() {
     assert_eq!(computer.runs_to_its_end().await.code(), Some(7));
 
     // Not on trial, it stops for good.
-    fs::copy(env!("CARGO_BIN_EXE_polvo"), computer.program()).unwrap();
+    put_program(&computer.program());
     fs::remove_file(computer.path("polvo-arm/update.json")).unwrap();
     let ended = computer.runs_to_its_end().await;
     assert_eq!(ended.code(), Some(STOPPED_EXIT_CODE));
@@ -437,6 +452,13 @@ async fn an_arm_that_went_back_tells_its_hub() {
     // It does not try again by itself.
     assert_eq!(*computer.heard.lock().unwrap(), [format!("failed {why}")]);
     assert_eq!(computer.asked_for(), "");
+    // It forgets the trial once it has the hub's answer.
+    let forgets = async {
+        while computer.path("polvo-arm/update.json").exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), forgets).await.unwrap();
     computer.is_as_before();
 }
 
