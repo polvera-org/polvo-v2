@@ -15,10 +15,10 @@ use sandcrab_sdk::server_client::ServerClient;
 use tokio::sync::OwnedMutexGuard;
 
 use super::connected::ConnectedArms;
-use super::sandcrab::{MAX_CPUS, MAX_MEMORY_MB};
+use super::sandcrab::{MAX_CPUS, MAX_MEMORY_MB, MAX_SANDBOXES};
 use super::ssh::NO_HOST;
 use super::ssh_folder::SshFolder;
-use super::streams::CALL_WAIT;
+use super::streams::{CALL_WAIT, unless_full};
 use crate::sandbox::SANDBOX_TEMPLATE;
 use crate::types::{AgentId, ArmId, SandboxId, SpaceId, SpaceInfo, Workbench, WorkbenchName};
 
@@ -120,8 +120,18 @@ impl ConnectedArms {
                 Some(sandbox) => (sandbox, Opened::Existing),
                 None => {
                     let workbench = new_workbench(labels(&id.space, Some(&id.name)), &agent);
-                    let create = async |client: ServerClient| client.create(&workbench).await;
+                    let create = async |client: ServerClient| {
+                        unless_full(client.create(&workbench).await, "sandboxes")
+                    };
                     let made = arms.ask_sandcrab_for(CREATE_WAIT, &id.arm, create).await?;
+                    let made = made.with_context(|| {
+                        format!(
+                            "This arm is full: it runs at most {MAX_SANDBOXES} workbenches at \
+                             once, over all spaces. Remove one that nobody needs, then open this \
+                             one again. The owner can remove those of every space in Settings → \
+                             Arms."
+                        )
+                    })?;
                     arms.changed();
                     SshFolder::open(&home)?.forget(&id.host())?;
                     (made.sandbox_id, Opened::New)

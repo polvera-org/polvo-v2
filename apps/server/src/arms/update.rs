@@ -28,7 +28,8 @@ const SERVICE_VARIABLE: &str = "POLVO_ARM_SERVICE";
 const TRIAL_FILE: &str = "update.json";
 /// How long the hub may take to answer a new version.
 const TRIAL: Duration = Duration::from_secs(5 * 60);
-/// A version that ends before that gets this many starts.
+/// A version that ends before that gets this many starts. systemd gives a service up after 5 starts in
+/// 10 seconds, which would strand the arm: the `RestartSec=2` of its unit keeps it below that.
 const TRIAL_STARTS: u32 = 3;
 /// Long enough for a slow line. The installer itself gives up on a download that stands still.
 const INSTALL_WAIT: Duration = Duration::from_secs(30 * 60);
@@ -65,7 +66,7 @@ pub(super) fn step_as_said(step: &ArmUpdateStep) -> String {
     }
 }
 
-/// The text is another computer's: it is bounded and cleaned. Only the owner can ask.
+/// The text is another computer's: it is bounded and cleaned. `asked` is only the hub's own word.
 pub(super) fn step_said(said: &[u8]) -> Option<ArmUpdateStep> {
     let said = printable(&String::from_utf8_lossy(said));
     let (state, message) = said.split_once(' ').unwrap_or((&said, ""));
