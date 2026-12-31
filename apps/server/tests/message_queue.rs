@@ -913,6 +913,8 @@ async fn an_answer_to_the_owner_in_a_teammates_chat_is_not_the_result_of_its_tas
     let (fx, agent, tell) = Steerable::start();
     fx.add_agent("ada", "Ada");
     let asked = fx.say("q1", "Delegate it").await;
+    // One turn at a time takes the steps of the test: the main chat's has to be the first.
+    wait_until(SOON, || agent.got().len() == 1).await;
     let task = DelegatedTask {
         space_id: &fx.space_id,
         thread_id: &fx.thread_id,
@@ -923,7 +925,6 @@ async fn an_answer_to_the_owner_in_a_teammates_chat_is_not_the_result_of_its_tas
         artifact: None,
     };
     let given = (fx.turns.delegate())(task).unwrap();
-    // One turn at a time takes the steps of the test: first the main chat's.
     tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
     wait_until(SOON, || agent.got().len() == 2).await;
     let queued = (fx.storage).send_or_queue(
