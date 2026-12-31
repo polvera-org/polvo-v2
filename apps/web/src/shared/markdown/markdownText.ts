@@ -106,17 +106,19 @@ export function writeBlock(node: JSONContent, original?: { node: EditorNode; tex
     for (const separators of before ? [[lineBreak, spaces], [lineBreak], []] : [[]]) {
       const kept = before ? keepStyle(original!.text, before, text, separators) : text
       if (tried.has(kept)) continue
-      if (sameMarkdown(kept, tree, safe) && (kept === text ? addressesHold(kept) : opensAgain(kept))) return kept
+      if (sameMarkdown(kept, tree, safe) && opensAgain(kept)) return kept
       tried.add(kept)
     }
   }
   return safe
 }
 
-/** Tiptap reads some texts otherwise than the preview, such as a list that is indented in the style of its file. */
-const opensAgain = (text: string) => !!readBlock(text, treeOf(text).children[0])
-/** A loose `**` before an address can pair up with a sign inside it, but only for tiptap. */
-const addressesHold = (text: string) => !/:\/\/|@|www\./i.test(text) || opensAgain(text)
+/**
+ * Tiptap reads some texts otherwise than the preview: a loose `**` before an address can pair up with a sign inside
+ * it, and code in a list that is indented in the style of its file can end the list.
+ */
+const opensAgain = (text: string) =>
+  !/:\/\/|@|www\.|\n[ \t]+(?:```|~~~)/i.test(text) || !!readBlock(text, treeOf(text).children[0])
 
 const lineBreak = /(\n[\s>]*)/
 const spaces = /([ \t]+)/
