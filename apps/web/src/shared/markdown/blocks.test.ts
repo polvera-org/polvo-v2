@@ -304,6 +304,21 @@ describe('a bare address', () => {
     expect(edited.save()).toBe(text)
   })
 
+  it('does not take in a full stop typed after it, and follows on behind it', () => {
+    const edited = edit('https://a.b/page\n')
+    type(edited, 'page', '.')
+    expect(edited.save()).toBe('[https://a.b/page.](https://a.b/page)\n')
+    type(edited, 'page.', 'html')
+    expect(edited.save()).toBe('https://a.b/page.html\n')
+  })
+
+  it('follows while its end is deleted and typed again', () => {
+    const edited = edit('https://a.b/c\n')
+    for (let end = 14; end > 9; end--) edited.editor.view.dispatch(edited.editor.state.tr.delete(end - 1, end))
+    type(edited, 'https://', 'd.e')
+    expect(edited.save()).toBe('https://d.e\n')
+  })
+
   it('keeps its link when other words take its place', () => {
     const edited = edit('https://a.b\n')
     edited.editor.commands.setTextSelection({ from: 1, to: 12 })
@@ -371,4 +386,14 @@ describe('an item taken out of a numbered list', () => {
     edited.editor.commands.liftListItem('listItem')
     expect(edited.save()).toBe('5. a\n\nb\n\n6. c\n')
   })
+})
+
+it('A copy of a numbered list does not change how the list counts', () => {
+  const edited = edit('1. a\n2. b\n3. c\n')
+  edited.do((tr) => duplicateBlock(tr, 0))
+  edited.caret('b')
+  edited.editor.commands.liftListItem('listItem')
+  // The caret is in the copy, which has another sign than the list above it.
+  expect(edited.save()).toBe('1. a\n2. b\n3. c\n\n1) a\n\nb\n\n2. c\n')
+  opensAgain(edited)
 })

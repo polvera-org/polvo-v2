@@ -21,6 +21,7 @@ import { barAtCaret } from './blockBar'
 import { blockAtCaret, isProperties, moveBlock, nextTo } from './blocks'
 import { codeBlock, codeColours } from './codeBlock'
 import { isWebAddress, linkAddress } from './links'
+import { withAddresses } from './markdownTree'
 import { readNoteLink } from './noteLink'
 import { oneLine, tableExtensions } from './tables'
 
@@ -269,6 +270,19 @@ const MoveBlock = Extension.create({
   },
 })
 
+/** How the words of an address look, and what stands before them in where they lead. */
+const addressKinds: [scheme: string, looks: RegExp][] = [
+  ['', /^(?:https?:\/\/|mailto:)\S*$/i],
+  ['http://', /^www\.\S*$/i],
+  ['mailto:', /^\S*@\S*$/],
+]
+
+/** The part of the words that is the address: a full stop after it is not. All of them while it is not finished. */
+const addressIn = (words: string) => {
+  const [first] = withAddresses(words)
+  return first?.href ? first.text : words
+}
+
 /** A link whose words are its address leads where they say, also after they change. */
 const AddressWords = Extension.create({
   name: 'addressWords',
@@ -280,17 +294,17 @@ const AddressWords = Extension.create({
         transactions.forEach((transaction) => mapping.appendMapping(transaction.mapping))
         for (const old of linksIn(before, schema.marks.link)) {
           const { href } = old.mark.attrs
-          // What stands before the words in the address, such as `mailto:`.
-          const scheme = href.slice(0, -old.words.length)
-          if (!href.endsWith(old.words) || !/^(?:(?:https?:\/\/|mailto:)?)$/.test(scheme)) continue
+          const kind = addressKinds.find(([scheme, looks]) => looks.test(old.words) && href === scheme + addressIn(old.words))
+          if (!kind) continue
+          const [scheme, looks] = kind
           const from = mapping.mapResult(old.from, 1)
           const to = mapping.map(old.to, -1)
           // A link that was not there all along, as after the file was read again, says what it says.
           if (from.deletedBefore && from.deletedAfter) continue
           for (const link of linksIn(doc, schema.marks.link)) {
-            if (link.to <= from.pos || link.from >= to || !link.mark.eq(old.mark) || link.words === old.words) continue
-            const next = scheme + link.words
-            if (/\s/.test(link.words) || !isWebAddress(next)) continue
+            if (link.to <= from.pos || link.from >= to || !link.mark.eq(old.mark) || !looks.test(link.words)) continue
+            const next = scheme + addressIn(link.words)
+            if (next === href) continue
             tr.removeMark(link.from, link.to, link.mark)
             tr.addMark(link.from, link.to, schema.marks.link.create({ ...link.mark.attrs, href: next }))
           }
@@ -323,17 +337,24 @@ const KeepCounting = Extension.create({
     new Plugin({
       appendTransaction: (transactions, { doc: before }, { doc, tr }) => {
         if (!transactions.some((transaction) => transaction.docChanged)) return null
-        // For each item that was not the first of its numbered list: that list, and the items above it.
-        const were = new Map<EditorNode, { start: number; above: EditorNode[] }>()
+        // For each item that was not the first of its numbered list: the number of that list, and the items above it.
+        const were = new Map<EditorNode, { start: number; above: readonly EditorNode[] }>()
         before.descendants((list) => {
           if (list.type.name !== 'orderedList') return
           list.forEach((item, _, i) => void (i && were.set(item, { start: list.attrs.start, above: list.children.slice(0, i) })))
         })
-        const numbered = new Set<EditorNode>()
-        doc.descendants((list) => void (list.type.name === 'orderedList' && list.forEach((item) => numbered.add(item))))
+        const lists: { start: number; items: readonly EditorNode[] }[] = []
         doc.descendants((list, pos) => {
-          const was = list.type.name === 'orderedList' && were.get(list.firstChild!)
-          if (was) tr.setNodeAttribute(pos, 'start', was.start + was.above.filter((item) => numbered.has(item)).length)
+          if (list.type.name !== 'orderedList') return
+          let { start } = list.attrs
+          const was = were.get(list.firstChild!)
+          if (was) {
+            // The nearest list before this one that has some of those items. A copy of a list has them too.
+            const above = lists.findLast(({ items }) => items.some((item) => was.above.includes(item)))
+            start = above ? above.start + above.items.length : was.start
+            if (start !== list.attrs.start) tr.setNodeAttribute(pos, 'start', start)
+          }
+          lists.push({ start, items: list.children })
         })
         return tr.docChanged ? tr : null
       },

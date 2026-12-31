@@ -118,7 +118,7 @@ function written(node: EditorNode, original?: { node: EditorNode; text: string }
 
 /** What closes a code fence that was never closed, and would take in all that comes to stand below it. */
 function fenceEnd(block: string): string {
-  const fence = /^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,})/m.exec(block.split('\n', 1)[0])?.[1]
+  const fence = /^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,})/.exec(block.split('\n', 1)[0])?.[1]
   if (!fence) return ''
   const closes = new RegExp(`^ {0,3}${fence}${fence[0]}*[ \\t]*$`)
   if (block.split('\n').slice(1).some((line) => closes.test(line))) return ''
