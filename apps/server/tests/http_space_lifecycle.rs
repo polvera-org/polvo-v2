@@ -1,5 +1,6 @@
 mod support;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use http::StatusCode;
@@ -287,4 +288,117 @@ async fn removing_a_project_takes_it_out_of_the_space_and_leaves_its_folder_alon
     );
     let (_, history) = fx.http("GET", &format!("{space}/history"), None).await;
     assert!(history.to_string().contains("Remove project notes"));
+}
+
+/// Agents know a project by its alias, so another folder must not take the place of the first.
+#[tokio::test]
+async fn a_second_folder_with_the_alias_of_a_project_is_refused_until_the_first_is_gone() {
+    let fx = Fixture::new(0);
+    let space = format!("/api/v1/spaces/{}", fx.space_id);
+    let root = fx.tmp.path().canonicalize().unwrap();
+    let folder = |name: &str| {
+        let folder = root.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    };
+    let add = async |path: &std::path::Path, alias: Option<&str>| {
+        let body = serde_json::json!({ "local_path": path, "alias": alias });
+        fx.http("POST", &format!("{space}/projects"), Some(body))
+            .await
+    };
+    let paths = async || {
+        let (_, detail) = fx.http("GET", &space, None).await;
+        let projects = detail["projects"].as_array().unwrap().iter();
+        projects
+            .map(|project| project["path"].as_str().unwrap().to_string())
+            .collect::<BTreeSet<_>>()
+    };
+    let (first, second) = (folder("a/app"), folder("b/app"));
+    let (status, body) = add(&first, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let described = fx.space_dir.join("projects/app.yaml");
+    let before = std::fs::read_to_string(&described).unwrap();
+
+    // The name of the folder, the alias as typed, and another way to write it.
+    for alias in [None, Some("app"), Some(" App ")] {
+        let (status, body) = add(&second, alias).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{alias:?}: {body}");
+        assert_eq!(body["error"]["code"], "project_attach_failed");
+        assert_eq!(
+            body["error"]["message"],
+            format!(
+                "The alias 'app' is taken by the project {}. Choose another alias.",
+                first.display()
+            )
+        );
+    }
+    let in_space = |folders: &[&std::path::Path]| {
+        let folders = folders.iter();
+        folders
+            .map(|folder| folder.to_str().unwrap().to_string())
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(paths().await, in_space(&[&first]));
+    assert_eq!(std::fs::read_to_string(&described).unwrap(), before);
+    assert!(!second.join(".git").exists(), "a refusal changes no folder");
+
+    // The same folder again, and the second one with an alias of its own.
+    let (status, body) = add(&first, Some("app")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = add(&second, Some("app-b")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(paths().await, in_space(&[&first, &second]));
+
+    // Polvo tells people to add a project again when its folder is gone or became a link.
+    let moved = root.join("moved");
+    std::fs::rename(&first, &moved).unwrap();
+    let (status, body) = add(&moved, Some("app")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let linked = root.join("linked");
+    std::fs::rename(&moved, &linked).unwrap();
+    std::os::unix::fs::symlink(&linked, &moved).unwrap();
+    let (status, body) = add(&moved, Some("app")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(paths().await, in_space(&[&linked, &second]));
+
+    // An alias without a letter or digit of ASCII gets a random id, and is still one alias.
+    let (status, body) = add(&folder("c"), Some("日本")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = add(&folder("d"), Some("日本")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+/// The page sends the end of a typed path as the alias, and `/home/ana/app/..` ends in a place, not in a name.
+#[tokio::test]
+async fn an_alias_that_means_a_folder_is_refused() {
+    let fx = Fixture::new(0);
+    let space = format!("/api/v1/spaces/{}", fx.space_id);
+    let folder = fx.tmp.path().canonicalize().unwrap().join("app");
+    std::fs::create_dir_all(&folder).unwrap();
+    for alias in [".", "..", " .. ", "~"] {
+        let body = serde_json::json!({ "local_path": folder.join("."), "alias": alias });
+        let (status, body) = fx
+            .http("POST", &format!("{space}/projects"), Some(body))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{alias:?}: {body}");
+        assert_eq!(body["error"]["code"], "project_attach_failed");
+        assert_eq!(
+            body["error"]["message"],
+            format!(
+                "'{}' cannot be the alias of a project. Choose another alias.",
+                alias.trim()
+            )
+        );
+    }
+    let (_, detail) = fx.http("GET", &space, None).await;
+    assert_eq!(detail["projects"], serde_json::json!([]));
+    assert!(!folder.join(".git").exists(), "a refusal changes no folder");
+
+    // Without an alias it is the name of the real folder.
+    let body = serde_json::json!({ "local_path": folder.join(".") });
+    let (status, body) = fx
+        .http("POST", &format!("{space}/projects"), Some(body))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["projects"][0]["alias"], "app");
 }

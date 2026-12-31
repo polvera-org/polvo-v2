@@ -6,6 +6,8 @@ export type Agent = {
   avatar?: string
   profileId?: string
   skills?: string[]
+  /** By alias, as `agent.yaml` names them. Absent while only the names of the agents are known. */
+  projects?: string[]
   credentials?: string[]
   account?: string
   harness?: string

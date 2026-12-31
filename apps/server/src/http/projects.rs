@@ -16,7 +16,9 @@ use crate::spaces::git::{
     ProjectRepoKind, checkpoint_space, detect_repo_kind, initialize_ordinary_folder_history,
     read_git_history,
 };
-use crate::spaces::schema::{ProjectYaml, delete_project_yaml, slugify_id, write_project_yaml};
+use crate::spaces::schema::{
+    ProjectYaml, delete_project_yaml, slug_of, slugify_id, write_project_yaml,
+};
 use crate::types::{
     API_VERSION, AttachProjectRequest, GitHistoryResponse, SpaceDetailResponse, SpaceId,
 };
@@ -58,16 +60,6 @@ pub async fn attach_project_handler(
                 ));
             }
         }
-        let kind = match &probe.kind {
-            ProjectRepoKind::GitRepo { .. } => "git_repo",
-            ProjectRepoKind::Subfolder { .. } => "subfolder",
-            ProjectRepoKind::OrdinaryFolder => {
-                initialize_ordinary_folder_history(&probe.canonical_path)
-                    .map_err(|e| ApiError::failed("git_init_failed", e))?;
-                "ordinary_folder"
-            }
-        };
-
         let alias = req
             .alias
             .as_deref()
@@ -82,6 +74,42 @@ pub async fn attach_project_handler(
                     .unwrap_or("project")
                     .to_string()
             });
+        // The page takes the end of the typed path, which can be a place and not a name.
+        if matches!(alias.as_str(), "." | ".." | "~") {
+            return Err(ApiError::fixable(
+                "project_attach_failed",
+                format!("'{alias}' cannot be the alias of a project. Choose another alias."),
+            ));
+        }
+        // Agents know a project by its alias. Its folder can change only once the old one is gone.
+        let slug = slug_of(&alias);
+        let bindings = state
+            .storage
+            .list_project_bindings(&space.id)
+            .map_err(ApiError::internal)?;
+        let taken = bindings.iter().find(|project| {
+            (project.alias == alias || slug.as_ref() == Some(&project.project_id))
+                && project.folder().is_some_and(|other| other != *folder)
+        });
+        if let Some(project) = taken {
+            return Err(ApiError::fixable(
+                "project_attach_failed",
+                format!(
+                    "The alias '{}' is taken by the project {}. Choose another alias.",
+                    project.alias, project.local_path
+                ),
+            ));
+        }
+        let kind = match &probe.kind {
+            ProjectRepoKind::GitRepo { .. } => "git_repo",
+            ProjectRepoKind::Subfolder { .. } => "subfolder",
+            ProjectRepoKind::OrdinaryFolder => {
+                initialize_ordinary_folder_history(&probe.canonical_path)
+                    .map_err(|e| ApiError::failed("git_init_failed", e))?;
+                "ordinary_folder"
+            }
+        };
+
         let project_id = slugify_id(&alias);
 
         let proj_yaml = ProjectYaml {

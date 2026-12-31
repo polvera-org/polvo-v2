@@ -500,6 +500,8 @@ async fn an_arm_without_its_service_offers_no_update_and_takes_none() {
     computer.is_as_before();
 }
 
+const RESTART_BY_HAND: &str = "If the arm was running, it may still be the old version. Restart it with: systemctl --user daemon-reload && systemctl --user restart polvo-arm\n";
+
 /// The real installer with a stand-in for systemd, where a service that runs already goes on with
 /// its program when it is only enabled, as under the real one.
 #[test]
@@ -510,6 +512,7 @@ fn the_installer_starts_the_arm_again_on_linux_and_leaves_polvo_alone() {
     script(&path("tools/uname"), "#!/bin/sh\necho Linux\n");
     let systemctl = r#"#!/bin/sh
 cd "$HOME" || exit 1
+[ ! -e "fails-$2" ] || exit 1
 for unit in "$@"; do :; done
 case "$*" in
   *" daemon-reload") touch reloaded ;;
@@ -536,16 +539,27 @@ esac
             .output()
             .unwrap();
         assert!(ended.status.success(), "{ended:?}");
-        fs::read_to_string(path("polvo-arm.service")).unwrap()
+        let said = String::from_utf8(ended.stdout).unwrap();
+        let runs = fs::read_to_string(path("polvo-arm.service")).unwrap();
+        (runs, said.contains(RESTART_BY_HAND))
     };
-    assert_eq!(install(), "new\n", "the first time");
+    assert_eq!(install(), ("new\n".into(), false), "the first time");
     fs::remove_file(path("reloaded")).unwrap();
     for unit in ["polvo-arm.service", "polvo.service"] {
         fs::write(path(unit), "old\n").unwrap();
     }
-    assert_eq!(install(), "new\n");
+    assert_eq!(install(), ("new\n".into(), false));
     let polvo = fs::read_to_string(path("polvo.service")).unwrap();
     assert_eq!(polvo, "old\n");
+
+    // An arm that systemd did not start again stays on its old program, and the installer says so.
+    for step in ["daemon-reload", "try-restart"] {
+        fs::write(path("polvo-arm.service"), "old\n").unwrap();
+        let fails = path(&format!("fails-{step}"));
+        fs::write(&fails, "").unwrap();
+        assert_eq!(install(), ("old\n".into(), true), "{step}");
+        fs::remove_file(&fails).unwrap();
+    }
 }
 
 #[tokio::test]

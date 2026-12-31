@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { getSpaceDetail, mapUnknownError, updateAgent, type SpaceDetailResponse } from '../../api'
+import { getSpaceDetail, mapUnknownError, updateAgent, type AgentDetail, type SpaceDetailResponse } from '../../api'
 import { mapAgentDetail } from '../agents/mapAgentDetail'
 import { Identity } from '../agents/Identity'
 import { SpaceProjects } from '../settings/SpaceProjects'
@@ -40,7 +40,22 @@ export function Onboarding({
       </WelcomeFrame>
     )
   }
-  if (step === 'agent') return <AgentStep space={space} next={() => setStep('model')} />
+  if (step === 'agent') {
+    return (
+      <AgentStep
+        space={space}
+        saved={(main) =>
+          // A new name gives the agent another id.
+          setSpace({
+            ...space,
+            main_agent_id: main.id,
+            agents: space.agents.map((agent) => (agent.id === space.main_agent_id ? main : agent)),
+          })
+        }
+        next={() => setStep('model')}
+      />
+    )
+  }
   if (step === 'model') return <ModelStep space={space} next={() => setStep('project')} />
   return (
     <ProjectStep
@@ -51,7 +66,15 @@ export function Onboarding({
   )
 }
 
-function AgentStep({ space, next }: { space: SpaceDetailResponse; next: () => void }) {
+function AgentStep({
+  space,
+  saved,
+  next,
+}: {
+  space: SpaceDetailResponse
+  saved: (main: AgentDetail) => void
+  next: () => void
+}) {
   const main = space.agents.find((agent) => agent.id === space.main_agent_id) ?? space.agents[0]
   const [initial] = useState(() => mapAgentDetail(main))
   const [draft, setDraft] = useState<Agent>(initial)
@@ -64,7 +87,7 @@ function AgentStep({ space, next }: { space: SpaceDetailResponse; next: () => vo
     setError(null)
     try {
       if (JSON.stringify(draft) !== JSON.stringify(initial)) {
-        await updateAgent(space.id, draft.id, {
+        const main = await updateAgent(space.id, draft.id, {
           name: draft.name,
           role: draft.role,
           color: draft.color,
@@ -72,6 +95,7 @@ function AgentStep({ space, next }: { space: SpaceDetailResponse; next: () => vo
           avatar: draft.avatar ?? null,
           soul: draft.soul,
         })
+        saved(main)
       }
       next()
     } catch (err) {
@@ -114,39 +138,15 @@ function ProjectStep({
   reload: () => Promise<void>
   done: () => void
 }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  // An agent works only in the projects it lists, so the main agent gets the ones attached here.
-  async function finish() {
-    const main = space.agents.find((agent) => agent.id === space.main_agent_id)
-    const projects = [...new Set([...(main?.projects ?? []), ...space.projects.map((project) => project.alias)])]
-    if (!main || projects.length === main.projects.length) return done()
-    setBusy(true)
-    setError(null)
-    try {
-      await updateAgent(space.id, main.id, { projects })
-      done()
-    } catch (err) {
-      setError(mapUnknownError(err).message)
-      setBusy(false)
-    }
-  }
-
   return (
     <WelcomeFrame
       title="Bring a project"
-      lead="Optional. Attach a code folder for your main agent to work in. Settings › Space keeps the projects and the Git account."
+      lead="Optional. Attach a code folder for your agents to work in. Settings › Space keeps the projects and the Git account."
     >
-      <SpaceProjects spaceId={space.id} projects={space.projects} onChanged={reload} />
-      {error && (
-        <p className="pv-error" role="alert">
-          {error}
-        </p>
-      )}
+      <SpaceProjects space={space} onChanged={reload} />
       <div className="welcome-actions">
         <span className="spacer" />
-        <Button variant="primary" disabled={busy} onClick={() => void finish()}>
+        <Button variant="primary" onClick={done}>
           {space.projects.length ? 'Finish' : 'Skip and finish'}
         </Button>
       </div>

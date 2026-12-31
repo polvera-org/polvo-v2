@@ -685,6 +685,15 @@ button.pref-row:hover {
     font-size: 0.75rem;
     padding: 8px;
   }
+  /* The agents go under the path, which needs the width. */
+  .project-row {
+    flex-wrap: wrap;
+  }
+  .project-row .pref-faces {
+    order: 1;
+    flex-basis: 100%;
+    padding-left: 32px;
+  }
   .agent-save {
     gap: 6px;
   }

@@ -14,6 +14,7 @@ export function mapAgentDetail(detail: AgentDetail): Agent {
     model: detail.model,
     useDefault: detail.use_default_model,
     skills: (detail.skills ?? []).map(skillUiId),
+    projects: detail.projects ?? [],
     credentials: detail.credential_aliases ?? [],
     soul: detail.soul ?? '',
     profileId: detail.profile_id,
@@ -66,6 +67,7 @@ export function agentPatchFromDraft(agent: Agent): Record<string, unknown> {
       harness: item.harness ?? 'crab',
     })),
     skills: (agent.skills ?? []).map(skillFolderId),
+    projects: agent.projects ?? [],
     credential_aliases: agent.credentials ?? [],
     soul: agent.soul,
   }

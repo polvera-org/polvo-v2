@@ -7,6 +7,7 @@ import { ConnectedServiceEditor } from './ConnectedServiceEditor'
 import { GitAccountEditor } from './GitAccountEditor'
 import { useGitAccount } from './useGitAccount'
 import { useCredentials } from './useCredentials'
+import { forgetTicks } from '../settings/unsavedEdits'
 
 /**
  * `gitOpen`: the Git account modal is open. Settings holds it, so the Space tab can open it here. `provider`: the
@@ -62,7 +63,9 @@ export function CredentialsPanel({
             if (await live.saveService(input)) setService(undefined)
           }}
           remove={async (id) => {
-            if (await live.deleteService(id)) setService(undefined)
+            if (!(await live.deleteService(id))) return
+            if (service) forgetTicks(spaceId, 'credentials', service.name)
+            setService(undefined)
           }}
         />
       )}
