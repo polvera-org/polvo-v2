@@ -16,6 +16,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list'
 import type { Mark, MarkType, Node as EditorNode } from '@tiptap/pm/model'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
 import { Mapping, ReplaceAroundStep } from '@tiptap/pm/transform'
+import { isHistoryTransaction } from '@tiptap/pm/history'
 import StarterKit from '@tiptap/starter-kit'
 import { barAtCaret } from './blockBar'
 import { blockAtCaret, isProperties, moveBlock, nextTo } from './blocks'
@@ -56,7 +57,7 @@ function renderItem(sign: string, node: JSONContent, h: MarkdownRendererHelpers,
     // Only a list and a code block can follow the line above without an empty line.
     const follows = !text || /^(?:(?:[-*+]|1[.)]) \S|```|~~~)/.test(part)
     // An item whose first line is empty can start with its code on the line of the sign.
-    const first = !i || (!text && /^(?:```|~~~)/.test(part))
+    const first = !i || (!text && !sign.endsWith(']') && /^(?:```|~~~)/.test(part))
     if (part) text += (first ? '' : follows ? '\n' : '\n\n') + part
   })
   return `${sign} ${text}`.replace(/\n(?!\n|$)/g, '\n' + ' '.repeat(indent)).trimEnd()
@@ -289,20 +290,22 @@ const AddressWords = Extension.create({
   addProseMirrorPlugins: () => [
     new Plugin({
       appendTransaction: (transactions, { doc: before }, { doc, tr, schema }) => {
-        if (!transactions.some((transaction) => transaction.docChanged)) return null
+        if (!transactions.some((transaction) => transaction.docChanged) || transactions.some(isHistoryTransaction)) return null
         const mapping = new Mapping()
         transactions.forEach((transaction) => mapping.appendMapping(transaction.mapping))
+        const now = linksIn(doc, schema.marks.link)
         for (const old of linksIn(before, schema.marks.link)) {
+          const from = mapping.map(old.from, 1)
+          const to = mapping.map(old.to, -1)
+          // Only a link whose words changed. Reading an address takes time.
+          const changed = now.filter((l) => l.to > from && l.from < to && l.words !== old.words && l.mark.eq(old.mark))
+          if (!changed.length) continue
           const { href } = old.mark.attrs
           const kind = addressKinds.find(([scheme, looks]) => looks.test(old.words) && href === scheme + addressIn(old.words))
           if (!kind) continue
           const [scheme, looks] = kind
-          const from = mapping.mapResult(old.from, 1)
-          const to = mapping.map(old.to, -1)
-          // A link that was not there all along, as after the file was read again, says what it says.
-          if (from.deletedBefore && from.deletedAfter) continue
-          for (const link of linksIn(doc, schema.marks.link)) {
-            if (link.to <= from.pos || link.from >= to || !link.mark.eq(old.mark) || !looks.test(link.words)) continue
+          for (const link of changed) {
+            if (!looks.test(link.words)) continue
             const next = scheme + addressIn(link.words)
             if (next === href) continue
             tr.removeMark(link.from, link.to, link.mark)
@@ -336,25 +339,25 @@ const KeepCounting = Extension.create({
   addProseMirrorPlugins: () => [
     new Plugin({
       appendTransaction: (transactions, { doc: before }, { doc, tr }) => {
-        if (!transactions.some((transaction) => transaction.docChanged)) return null
+        if (!transactions.some((transaction) => transaction.docChanged) || transactions.some(isHistoryTransaction)) return null
         // For each item that was not the first of its numbered list: the number of that list, and the items above it.
-        const were = new Map<EditorNode, { start: number; above: readonly EditorNode[] }>()
+        const were = new Map<EditorNode, { above: readonly EditorNode[] }>()
         before.descendants((list) => {
           if (list.type.name !== 'orderedList') return
-          list.forEach((item, _, i) => void (i && were.set(item, { start: list.attrs.start, above: list.children.slice(0, i) })))
+          list.forEach((item, _, i) => void (i && were.set(item, { above: list.children.slice(0, i) })))
         })
-        const lists: { start: number; items: readonly EditorNode[] }[] = []
-        doc.descendants((list, pos) => {
+        const lists: { parent: EditorNode | null; start: number; items: readonly EditorNode[] }[] = []
+        doc.descendants((list, pos, parent) => {
           if (list.type.name !== 'orderedList') return
           let { start } = list.attrs
           const was = were.get(list.firstChild!)
           if (was) {
             // The nearest list before this one that has some of those items. A copy of a list has them too.
-            const above = lists.findLast(({ items }) => items.some((item) => was.above.includes(item)))
-            start = above ? above.start + above.items.length : was.start
+            const above = lists.findLast((l) => l.parent === parent && l.items.some((item) => was.above.includes(item)))
+            if (above) start = above.start + above.items.length
             if (start !== list.attrs.start) tr.setNodeAttribute(pos, 'start', start)
           }
-          lists.push({ start, items: list.children })
+          lists.push({ parent, start, items: list.children })
         })
         return tr.docChanged ? tr : null
       },

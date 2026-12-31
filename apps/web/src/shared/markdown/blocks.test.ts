@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Editor, Extension, type JSONContent } from '@tiptap/core'
-import { undo } from '@tiptap/pm/history'
+import { redo, undo } from '@tiptap/pm/history'
 import { NodeSelection, type Transaction } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
 import { blockChoices, putBlock } from './blockKinds'
@@ -347,6 +347,16 @@ describe('a list item that starts with a code block', () => {
     expect(edited.save()).toBe(text.replace('code', 'codeX'))
     opensAgain(edited)
   })
+
+  it.each(['- [ ] aa\n  ```js\n  x()\n  ```\n', '* [x] aa\n  ~~~\n  x()\n  ~~~\n'])('keeps its code in a to-do item without words: %j', (text) => {
+    const edited = edit(text)
+    edited.caret('aa')
+    const to = edited.editor.state.selection.from
+    edited.editor.view.dispatch(edited.editor.state.tr.delete(to - 2, to))
+    opensAgain(edited)
+    const again = edit(edited.save())
+    expect(String(again.editor.state.doc)).toBe('doc(taskList(taskItem(paragraph, codeBlock("x()"))))')
+  })
 })
 
 describe('a code fence that was never closed', () => {
@@ -396,4 +406,66 @@ it('A copy of a numbered list does not change how the list counts', () => {
   // The caret is in the copy, which has another sign than the list above it.
   expect(edited.save()).toBe('1. a\n2. b\n3. c\n\n1) a\n\nb\n\n2. c\n')
   opensAgain(edited)
+})
+
+describe('undo and redo give back what was there', () => {
+  it.each<[string, string, (edited: ReturnType<typeof edit>) => void]>([
+    ['two lists joined by the list button', '1. aa\n2. bb\n\ntext\n\n5. ee\n6. ff\n', (edited) => {
+      edited.caret('text')
+      edited.editor.commands.toggleOrderedList()
+    }],
+    ['two lists with other signs joined by Backspace', '5. aa\n6. bb\n\n5) ee\n6) ff\n', (edited) => {
+      edited.editor.commands.setTextSelection(edited.editor.state.doc.child(0).nodeSize + 3)
+      edited.editor.commands.joinBackward()
+    }],
+    ['a link that leads elsewhere on purpose', '[https://a.b/x](https://a.b/xy)\n', (edited) => type(edited, '/x', 'y')],
+  ])('%s', (_, text, change) => {
+    const edited = edit(text)
+    change(edited)
+    const changed = edited.save()
+    expect(changed).not.toBe(text)
+    undo(edited.editor.state, edited.editor.view.dispatch)
+    expect(edited.save()).toBe(text)
+    redo(edited.editor.state, edited.editor.view.dispatch)
+    expect(edited.save()).toBe(changed)
+  })
+})
+
+describe('an item put under the one above it', () => {
+  it.each([
+    ['1. aa\n2. bb\n3. cc\n4. dd\n', '1. aa\n2. bb\n   1. cc\n3. dd\n'],
+    ['5. aa\n6. bb\n7. cc\n', '5. aa\n6. bb\n   1. cc\n'],
+  ])('starts a numbered list at 1: %j', (text, saved) => {
+    const edited = edit(text)
+    edited.caret('cc')
+    edited.editor.commands.sinkListItem('listItem')
+    expect(edited.save()).toBe(saved)
+  })
+})
+
+it.each([
+  '- [ ] aa\n  ```js\n  x()\n  ```\n- [x] bb\n  - [ ] cc\n',
+  '5) aa\n6) bb\n\t1) cc\n\t2) dd\n7) ee\n\n1. ff\n2. https://a.b/c\n',
+  '- # h\n- bb\n\n```\ncode\n',
+])('undo gives the file back after a change at any line: %j', (text) => {
+  const changes: ((edited: ReturnType<typeof edit>) => unknown)[] = [
+    ({ editor }) => editor.commands.liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem'),
+    ({ editor }) => editor.commands.sinkListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem'),
+    ({ editor }) => editor.commands.joinBackward(),
+    ({ editor }) => editor.commands.toggleOrderedList(),
+    ({ editor }) => editor.view.dispatch(editor.state.tr.insertText('y')),
+    ({ editor }) => putBlock(editor, blockChoices.find(({ name }) => name === 'Code block')!, editor.state.selection),
+    (edited) => edited.do((tr) => duplicateBlock(tr, 0)),
+    (edited) => edited.do((tr) => moveBlock(tr, edited.at(edited.editor.state.doc.childCount - 1), 0)),
+  ]
+  const ends: number[] = []
+  edit(text).editor.state.doc.descendants((node, pos) => void (node.isTextblock && ends.push(pos + node.nodeSize - 1)))
+  for (const end of ends)
+    changes.forEach((change, i) => {
+      const edited = edit(text)
+      edited.editor.commands.setTextSelection(end)
+      change(edited)
+      undo(edited.editor.state, edited.editor.view.dispatch)
+      expect(edited.save(), `change ${i} at ${end}`).toBe(text)
+    })
 })
