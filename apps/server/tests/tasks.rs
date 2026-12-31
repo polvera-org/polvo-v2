@@ -638,3 +638,38 @@ async fn the_page_gets_the_pictures_of_a_task_and_nothing_else() {
         assert_eq!(get(path).await.status(), status, "{path}");
     }
 }
+
+#[tokio::test]
+async fn the_page_gets_the_pictures_in_an_agents_folder_and_nothing_else() {
+    let fx = Fixture::new(0);
+    let agents = fx.space_dir.join("agents/polvo/deliverables");
+    std::fs::create_dir_all(&agents).unwrap();
+    for name in ["after.PNG", "my chart.png", "page.html", "logo.svg"] {
+        std::fs::write(agents.join(name), "<script>").unwrap();
+    }
+    std::fs::write(fx.space_dir.join("secret.png"), "secret").unwrap();
+    std::os::unix::fs::symlink(fx.space_dir.join("secret.png"), agents.join("link.png")).unwrap();
+    let get = async |path: &str| {
+        let uri = format!("/api/v1/spaces/{}/agent-pictures/{path}", fx.space_id);
+        fx.send("GET", &uri, "", axum::body::Body::empty()).await
+    };
+
+    for name in ["after.PNG", "my%20chart.png"] {
+        let response = get(&format!("polvo/deliverables/{name}")).await;
+        assert_eq!(response.status(), StatusCode::OK, "{name}");
+        let headers = response.headers();
+        assert_eq!(headers["content-type"], "image/png");
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(headers["content-security-policy"], "sandbox");
+        assert_eq!(headers["cache-control"], "private, no-cache");
+    }
+    for (path, status) in [
+        ("polvo/deliverables/page.html", StatusCode::NOT_FOUND),
+        ("polvo/deliverables/logo.svg", StatusCode::NOT_FOUND),
+        ("polvo/deliverables/gone.png", StatusCode::NOT_FOUND),
+        ("polvo/deliverables/link.png", StatusCode::FORBIDDEN),
+        ("..%2Fsecret.png", StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(get(path).await.status(), status, "{path}");
+    }
+}

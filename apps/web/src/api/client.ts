@@ -218,6 +218,12 @@ export function taskPictureUrl(spaceId: string, taskId: string, path: string): s
   return `/api/v1/spaces/${encodeURIComponent(spaceId)}/tasks/${encodeURIComponent(taskId)}/pictures/${picture}`
 }
 
+/** Where the browser reads a picture in an agent's folder. `path` starts at `agents/`. */
+export function agentPictureUrl(spaceId: string, path: string): string {
+  const picture = path.split('/').map(encodeURIComponent).join('/')
+  return `/api/v1/spaces/${encodeURIComponent(spaceId)}/agent-pictures/${picture}`
+}
+
 /** Where the browser reads an attached picture. The server sends pictures only. */
 export function pictureUrl(spaceId: string, threadId: string, name: string): string {
   return `/api/v1/spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(threadId)}/attachments/${encodeURIComponent(name)}`

@@ -272,7 +272,7 @@ Lend a Linux computer only if the agents of your hub may reach all of this. On a
 
 - **`ssh`, `rsync` and `scp` work only when the hub runs as the user with id 1000.** On another hub an agent can open and remove a workbench, but `open_workbench` says why `ssh` will not work and leaves the commands out, and `ssh` answers `No user exists for uid …`. A hub on a Mac is always such a hub: a Mac's first user has id 501.
 - The way in is there only for a turn that starts when the hub has an arm.
-- An arm runs **four** sandboxes at once, over all spaces. The next is refused with `at most 4 sandboxes`.
+- An arm runs **four** sandboxes at once, over all spaces. A fifth workbench is refused until one is removed: by an agent of its space, or by you in Settings → Arms.
 - A workbench has 2 CPUs and 4 GB of memory. It asks for 32 GB of disk, but **on a Linux arm the disk is not limited**: a workbench can fill the computer's disk.
 - A workbench carries at most **64 connections** at once, and so does a turn, over all its workbenches.
 - **A workbench ends, with its files, when the arm restarts,** also for an update.
@@ -301,7 +301,7 @@ The hub takes only an arm of its own version. After you update the hub, Settings
 
 This does not update Sandcrab or the image of the sandboxes. An arm set up before Sandcrab 0.5.5 must [build the image again](#when-the-row-is-ready-and-a-workbench-does-not-open), and so must the hub for [its own image](#run-on-a-vps), or agents have no `rsync` to send files with.
 
-The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. After updating an arm, stop it and start it again.` The last part is for an update by hand. If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
+The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. Settings → Arms on the hub says how.` If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
 
 **On a Mac, a service that Polvo 0.2.4 or older installed also has no Homebrew in its `PATH`.** An update of the program alone keeps that file, and the arm then says that it does not find `mke2fs`. With `POLVO_INSTALL_ARM_SERVICE=1` the installer writes the file again and starts the service with it.
 

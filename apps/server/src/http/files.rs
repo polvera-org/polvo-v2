@@ -2,17 +2,21 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::http::attachments::picture;
 use crate::http::helpers::{Space, blocking, note_tasks};
 use crate::http::{ApiError, ApiResult, AppState};
-use crate::spaces::fs::{SpaceFsError, create_file, delete_file, list_files, read_file, save_file};
+use crate::spaces::fs::{
+    SpaceFsError, create_file, delete_file, list_files, read_file, resolve_confined_path, save_file,
+};
 use crate::spaces::git::checkpoint_space;
 use crate::spaces::lock::lock_agent_files;
 use crate::types::{
-    API_VERSION, FileListResponse, FileReadResponse, FileSaveRequest, FileSaveResponse,
+    API_VERSION, FileListResponse, FileReadResponse, FileSaveRequest, FileSaveResponse, SpaceId,
 };
 
 #[derive(Debug, Deserialize)]
@@ -55,6 +59,16 @@ pub async fn read_file_handler(
         Ok(Json(file))
     })
     .await
+}
+
+/// A picture in an agent's folder, for the card of a file that the agent made and the pane it opens in. `path` starts at `agents/`.
+pub(super) async fn read_agent_picture_handler(
+    space: Space,
+    Path((_, path)): Path<(SpaceId, String)>,
+) -> Result<Response, ApiError> {
+    let (_, file) = resolve_confined_path(&space.root, &HashMap::new(), "agents", &path)?;
+    // An agent can write other bytes to the same name.
+    picture(&file, "private, no-cache").await
 }
 
 pub async fn save_file_handler(

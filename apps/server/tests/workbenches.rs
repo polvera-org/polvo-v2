@@ -159,7 +159,12 @@ async fn an_agent_chooses_only_the_arm_and_the_name() {
     }
     let refused = turn.open("Studio", "e").await;
     assert_eq!(refused["error"], "workbench_failed", "{refused}");
-    assert!(says(&refused).contains("at most 4 sandboxes"), "{refused}");
+    assert_eq!(
+        says(&refused),
+        "This arm is full: it runs at most 4 workbenches at once, over all spaces. Remove one that \
+         nobody needs, then open this one again. The owner can remove those of every space in \
+         Settings → Arms."
+    );
     assert_eq!(refused["workbenches"], json!(["b", "build", "c", "d"]));
 
     // Another computer joins with the same name.

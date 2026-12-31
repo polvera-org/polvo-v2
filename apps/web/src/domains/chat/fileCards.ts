@@ -1,4 +1,7 @@
-/** Which links of an answer are shown as a card, and the words on the card. */
+/** Which links of an answer are shown as a card, and what the card says and shows. */
+
+import { splitFrontmatter } from '../../shared/markdown/frontmatter'
+import { isPicture } from './FileChips'
 
 type Hast = { type: string; tagName?: string; properties?: Record<string, unknown>; value?: string; children?: Hast[] }
 
@@ -53,4 +56,23 @@ export function sizeWords(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`
   if (bytes < 999_500) return `${Math.round(bytes / 1000)} KB`
   return bytes < 999_950_000 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
+}
+
+/** What a card shows of the file itself. `undefined`: nothing, only the icon of its kind. */
+export function previewKind(path: string): 'picture' | 'lines' | undefined {
+  if (isPicture(path)) return 'picture'
+  return ['markdown', 'text'].includes(fileKind(path).kind) ? 'lines' : undefined
+}
+
+/** A larger file is not loaded for its card. */
+export const PREVIEW_BYTES = { picture: 2_000_000, lines: 100_000 }
+
+/** The first lines of a text that are not empty, without the YAML at the top of a note. */
+export function firstLines(text: string): string[] {
+  return splitFrontmatter(text)
+    .body.split('\n')
+    .map((line) => line.trimEnd())
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((line) => line.slice(0, 200))
 }

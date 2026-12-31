@@ -15,8 +15,12 @@ import {
   ImageIcon,
 } from '@phosphor-icons/react'
 import { useContext } from 'react'
+import { agentPictureUrl } from '../../api'
 import { Button } from '../../ui/Button'
-import { fileKind, shortName, sizeWords, type FileKind } from './fileCards'
+import { BackendContext } from '../backend/BackendProvider'
+import { uiPathToApi } from '../files/spaceFilePaths'
+import { fileKind, PREVIEW_BYTES, previewKind, shortName, sizeWords, type FileKind } from './fileCards'
+import { FirstLines, Thumbnail, useSeen } from './FilePreview'
 import { FilesContext } from './filesContext'
 import { useStillComing } from './useStillComing'
 
@@ -37,8 +41,8 @@ const ICONS: Record<FileKind, typeof FileIcon> = {
 }
 
 /**
- * A file that an agent made, as its answer names it. It has one size in every state, so nothing moves
- * when the list of files loads or the file arrives. `label`: the answer's own words for it.
+ * A file that an agent made, as its answer names it. Its path alone gives its size, so nothing moves when
+ * the list of files loads, or the file or its preview arrives. `label`: the answer's own words for it.
  * `live`: the turn that names it still runs.
  */
 export function FileCard({
@@ -65,16 +69,27 @@ export function FileCard({
     coming: 'Not there yet',
     gone: 'Not found',
   }[state]
+  const spaceId = useContext(BackendContext).space?.id
+  const preview = previewKind(path)
+  const large = !!preview && (file?.size ?? 0) > PREVIEW_BYTES[preview]
+  const [icon, seen] = useSeen<HTMLSpanElement>()
+  // A card is only of a file in an agent's folder. The size makes a new address for a file that was made anew.
+  const src =
+    preview === 'picture' && seen && spaceId && file?.size !== undefined && !large
+      ? `${agentPictureUrl(spaceId, uiPathToApi(path)!.path)}?v=${file.size}`
+      : undefined
   return (
     <Button
       className="pv-file-card"
       data-state={state}
+      data-preview={preview === 'lines' ? preview : undefined}
       data-path={path}
       title={label ? `${label}\n${path}` : path}
       onClick={open}
     >
-      <span className="pv-file-card-icon" aria-hidden="true">
+      <span ref={icon} className="pv-file-card-icon" aria-hidden="true">
         <Icon size={20} />
+        {src && <Thumbnail key={src} src={src} />}
       </span>
       <span className="pv-file-card-words">
         <bdi className="pv-file-card-name">{label ?? shortName(path)}</bdi>
@@ -86,6 +101,9 @@ export function FileCard({
           </span>
         </span>
       </span>
+      {preview === 'lines' && (
+        <FirstLines spaceId={spaceId} file={file} gone={state === 'gone'} large={large} seen={seen} />
+      )}
     </Button>
   )
 }
