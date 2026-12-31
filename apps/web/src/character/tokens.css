@@ -28,6 +28,10 @@
     --polvo-sky: #48cae4;
     --polvo-lime: #d9ed92;
 
+    /* Behind a picture, the same in both themes: two close greys, dark enough for white lines of
+       a transparent one and light enough for dark ones. */
+    --picture-ground: repeating-conic-gradient(#a8aba8 0 25%, #b2b5b2 0 50%) 0 0 / 16px 16px;
+
     /* surfaces. Three tones of one paper:
          bg #f6f7f5         the page: the window, the chat thread, sidebars
          surface #ffffff    a card that earned its place, a field, anything raised

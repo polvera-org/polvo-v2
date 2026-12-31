@@ -18,8 +18,8 @@
 .pv-picture-view > img {
   max-width: 100%;
   height: auto;
-  /* Light in both themes, for the dark lines of a transparent picture. */
-  background: var(--polvo-paper);
+  /* Seen only through a transparent picture. */
+  background: var(--picture-ground);
 }
 .pv-content .pv-picture-view:focus-visible {
   outline: 2px solid var(--accent);
@@ -27,4 +27,6 @@
 }
 .pv-picture-view > img[data-loading] {
   opacity: 0;
+  /* Its size is known before it has loaded: a tall one would push "Loading picture…" out of view. */
+  max-height: 0;
 }

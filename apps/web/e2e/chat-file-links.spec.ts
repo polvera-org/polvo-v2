@@ -437,11 +437,11 @@ test('a picture opens beside the chat, fitted to the width of the pane and never
     await expect(picture('small.png')).toHaveJSProperty('naturalWidth', 90)
     expect(await size('small.png')).toMatchObject({ width: 90, height: 60 })
     await shots(page, 'picture-small')
-    // A light ground in both themes: dark lines on a transparent picture stay visible.
+    // A checkered ground in both themes: dark and white lines of a transparent picture stay visible.
     for (const colorScheme of ['dark', 'light'] as const) {
       await page.emulateMedia({ colorScheme })
-      await expect(picture('small.png')).toHaveCSS('background-color', 'rgb(246, 247, 245)')
-      await expect(card('small.png').locator('img')).toHaveCSS('background-color', 'rgb(246, 247, 245)')
+      await expect(picture('small.png')).toHaveCSS('background-image', /conic-gradient/)
+      await expect(card('small.png').locator('img')).toHaveCSS('background-image', /conic-gradient/)
     }
 
     // Damaged, then whole again.
@@ -490,6 +490,23 @@ test('a picture opens beside the chat, fitted to the width of the pane and never
       await expect.poll(() => around.evaluate((box) => box.scrollTop)).toBe(0)
     }
     await page.setViewportSize({ width: 1440, height: 900 })
+
+    // While a tall one is still coming, the pane says so where it can be seen. It is over the limit of
+    // the thumbnail, so only the pane loads it.
+    writeFileSync(join(folder, 'slow.png'), Buffer.concat([await draw(1000, 6000), Buffer.alloc(3_000_000)]))
+    const network = await page.context().newCDPSession(page)
+    const speed = (downloadThroughput: number) =>
+      network.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput, uploadThroughput: -1 })
+    await chat.getByRole('textbox', { name: 'Message Polvo' }).fill('Here.\n\n- [slow.png](deliverables/slow.png)\n\nDone.')
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    await speed(500_000)
+    await card('slow.png').click()
+    // The size of the picture is known, and the rest of it is not here yet.
+    await expect(picture('slow.png')).toHaveJSProperty('naturalWidth', 1000, { timeout: 30_000 })
+    await expect(picture('slow.png')).toHaveJSProperty('complete', false)
+    await expect(pane('slow.png').getByText('Loading picture…')).toBeInViewport()
+    await speed(-1)
+    await expect(pane('slow.png').getByText('Loading picture…')).toHaveCount(0)
 
     // Over the limit of the thumbnail, it opens like any other.
     await card('huge.png').click()
