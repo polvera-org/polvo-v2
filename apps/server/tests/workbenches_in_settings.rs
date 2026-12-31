@@ -5,7 +5,7 @@ mod support;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use polvo::arms::WorkbenchId;
+use polvo::arms::{Removal, WorkbenchId};
 use polvo::runtime::ToolsBridge;
 use polvo::types::ArmId;
 use reqwest::{Client, Method, StatusCode};
@@ -111,8 +111,9 @@ async fn a_new_workbench_of_the_same_name_is_not_removed_for_the_old_one() {
     assert_ne!(old[0]["id"], new[0]["id"]);
 
     let key = space.home(&hub).join(format!(".ssh/build.{}.arm", arm.id));
-    let (status, _) = hub.owner(Method::DELETE, &row_path(&arm.id, &old[0])).await;
-    assert_eq!((status, arm.ended()), (StatusCode::NO_CONTENT, 1));
+    let (status, body) = hub.owner(Method::DELETE, &row_path(&arm.id, &old[0])).await;
+    assert_eq!((status, arm.ended()), (StatusCode::CONFLICT, 1));
+    assert_eq!(body["error"]["code"], "workbench_replaced");
     assert_eq!(workbenches(&hub, &arm.id).await, new);
     assert!(key.exists());
 
@@ -146,7 +147,7 @@ async fn an_open_page_hears_of_a_workbench_that_was_made_or_removed() {
         space: space.id.clone(),
         name: "build".parse().unwrap(),
     };
-    for (removed, news) in [(true, 1), (false, 0)] {
+    for (removed, news) in [(Removal::Removed, 1), (Removal::Gone, 0)] {
         let removing = hub
             .services
             .arms

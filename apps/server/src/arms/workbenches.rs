@@ -77,6 +77,15 @@ pub enum Opened {
     Existing,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    Removed,
+    /// There was none.
+    Gone,
+    /// It was gone, and another has its name now, which stays.
+    Replaced,
+}
+
 /// The workbenches that are being opened or removed, each by one caller at a time.
 #[derive(Default)]
 pub(super) struct AtWork(Mutex<HashMap<WorkbenchId, Arc<tokio::sync::Mutex<()>>>>);
@@ -133,14 +142,13 @@ impl ConnectedArms {
     }
 
     /// Removes the workbench with its files, and its keys from `home`. With `only`, not when the name
-    /// is another sandbox's by now. False when nothing was removed. It goes on when the caller stops
-    /// waiting.
+    /// is another sandbox's by now. It goes on when the caller stops waiting.
     pub async fn remove_workbench(
         &self,
         id: WorkbenchId,
         only: Option<SandboxId>,
         home: PathBuf,
-    ) -> Result<bool> {
+    ) -> Result<Removal> {
         let arms = self.clone();
         let removing = tokio::spawn(async move {
             let _turn = arms.at_work.take(&id).await;
@@ -149,7 +157,7 @@ impl ConnectedArms {
             if let (Some(only), Some(current)) = (&only, found.first())
                 && current.sandbox_id != only.as_str()
             {
-                return Ok(false);
+                return Ok(Removal::Replaced);
             }
             // More than one only as `CREATE_WAIT` says.
             for SandboxInfo { sandbox_id, .. } in &found {
@@ -160,7 +168,11 @@ impl ConnectedArms {
                 arms.changed();
             }
             SshFolder::open(&home)?.forget(&id.host())?;
-            Ok(!found.is_empty())
+            Ok(if found.is_empty() {
+                Removal::Gone
+            } else {
+                Removal::Removed
+            })
         });
         removing.await.context("removing the workbench failed")?
     }

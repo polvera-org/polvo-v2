@@ -150,13 +150,15 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   const failing = new Promise<void>((done) => (fail = done))
   await page.route('**/api/v1/arms/1/workbenches/Side%20project/build/of%20Side%20project', async (route) => {
     expect(route.request().method()).toBe('DELETE')
-    if (!removals++) {
+    const refuse = (status: number, code: string, message: string) =>
+      route.fulfill({ status, json: { v: 1, error: { code, message, retry: 'safe' } } })
+    removals++
+    if (removals === 1) {
       await failing
-      return route.fulfill({
-        status: 502,
-        json: { v: 1, error: { code: 'arm_failed', message: 'The arm is asleep.', retry: 'safe' } },
-      })
+      return refuse(502, 'arm_failed', 'The arm is asleep.')
     }
+    if (removals === 2) return // No answer ever comes.
+    if (removals === 3) return refuse(409, 'workbench_replaced', 'This workbench was gone already, and a new one has its name.')
     workbenches = workbenches.slice(0, 1)
     return route.fulfill({ status: 204 })
   })
@@ -206,7 +208,27 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   studioIs = ['online', { workbenches: 'ready' }]
   await armsChange()
   await studio.getByRole('button', { name: 'Remove workbench build of Side project' }).press('Enter')
-  await question.getByRole('button', { name: 'Remove', exact: true }).press('Enter')
+  const remove = question.getByRole('button', { name: 'Remove', exact: true })
+  // Without an answer the question can be closed again after the time limit, which is short here.
+  await page.evaluate(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    AbortSignal.timeout = () => timeout(500)
+  })
+  await remove.press('Enter')
+  await expect(question.getByRole('alert')).toContainText('Polvo does not know whether it was removed.')
+  await expect(remove).toBeFocused()
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+  await shots(page, 'arms-remove-workbench-no-answer')
+  // The name is another workbench's by now: nothing was removed, and the question says so.
+  await remove.press('Enter')
+  await expect(question.getByRole('alert')).toHaveText('This workbench was gone already, and a new one has its name.')
+  await shots(page, 'arms-remove-workbench-replaced')
+  await page.keyboard.press('Escape')
+  await expect(question).toHaveCount(0)
+  await expect(listed).toHaveCount(2)
+
+  await studio.getByRole('button', { name: 'Remove workbench build of Side project' }).press('Enter')
+  await remove.press('Enter')
   await expect(question).toHaveCount(0)
   await expect(listed).toHaveCount(1)
   await expect(listed).toContainText('Home')
