@@ -124,6 +124,18 @@ async fn one_click_is_one_update_and_the_page_hears_of_each_step() {
 }
 
 #[tokio::test]
+async fn a_hub_that_restarted_learns_the_owners_wish_from_the_arm() {
+    for state in ["installing", "waiting_for_package"] {
+        // It knows no more of an update than one that has just restarted.
+        let hub = Hub::start().await;
+        let token = hub.token().await;
+        let wanted = asks(&hub, &token, "0.0.1", Some(state)).await;
+        assert_eq!(wanted.as_deref(), Some(VERSION), "{state}");
+        assert_eq!(shown(&hub).await, json!([state, null]));
+    }
+}
+
+#[tokio::test]
 async fn only_an_older_arm_that_can_do_it_is_asked() {
     let hub = Hub::start().await;
     let token = hub.token().await;

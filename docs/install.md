@@ -301,7 +301,7 @@ The hub takes only an arm of its own version. After you update the hub, Settings
 
 This does not update Sandcrab or the image of the sandboxes. An arm set up before Sandcrab 0.5.5 must [build the image again](#when-the-row-is-ready-and-a-workbench-does-not-open), and so must the hub for [its own image](#run-on-a-vps), or agents have no `rsync` to send files with.
 
-The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. After updating an arm, stop it and start it again.` The last part is for an update by hand. If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
+The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. Settings → Arms on the hub says how.` If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
 
 **On a Mac, a service that Polvo 0.2.4 or older installed also has no Homebrew in its `PATH`.** An update of the program alone keeps that file, and the arm then says that it does not find `mke2fs`. With `POLVO_INSTALL_ARM_SERVICE=1` the installer writes the file again and starts the service with it.
 
