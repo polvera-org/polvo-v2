@@ -375,7 +375,7 @@ test('a card shows a thumbnail or the first lines, and loads them only when it i
   }
 })
 
-test('a picture opens beside the chat, fitted to the pane and never larger than its own size', async ({ page }) => {
+test('a picture opens beside the chat, fitted to the width of the pane and never larger than its own size', async ({ page }) => {
   const polvo = await startPolvo(4333, 40)
   try {
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -410,12 +410,13 @@ test('a picture opens beside the chat, fitted to the pane and never larger than 
     const padded = (png: Buffer) => Buffer.concat([png, Buffer.alloc(20_000 - png.length)])
     writeFileSync(join(folder, 'small.png'), padded(await draw(120, 80)))
     writeFileSync(join(folder, 'wide.png'), await draw(3000, 1000))
+    writeFileSync(join(folder, 'tall.png'), await draw(1000, 6000))
     writeFileSync(join(folder, 'huge.png'), Buffer.concat([await draw(320, 200), Buffer.alloc(2_000_000)]))
     writeFileSync(join(folder, 'broken.png'), 'not a picture')
     await page.reload()
 
     const chat = page.getByRole('region', { name: 'Chat with Polvo' })
-    const names = ['small.png', 'wide.png', 'huge.png', 'broken.png', 'gone.png']
+    const names = ['small.png', 'wide.png', 'tall.png', 'huge.png', 'broken.png', 'gone.png']
     await chat
       .getByRole('textbox', { name: 'Message Polvo' })
       .fill(`Here.\n\n${names.map((name) => `- [${name}](deliverables/${name})`).join('\n')}\n\nDone.`)
@@ -436,6 +437,12 @@ test('a picture opens beside the chat, fitted to the pane and never larger than 
     await expect(picture('small.png')).toHaveJSProperty('naturalWidth', 90)
     expect(await size('small.png')).toMatchObject({ width: 90, height: 60 })
     await shots(page, 'picture-small')
+    // A light ground in both themes: dark lines on a transparent picture stay visible.
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await expect(picture('small.png')).toHaveCSS('background-color', 'rgb(246, 247, 245)')
+      await expect(card('small.png').locator('img')).toHaveCSS('background-color', 'rgb(246, 247, 245)')
+    }
 
     // Damaged, then whole again.
     writeFileSync(join(folder, 'small.png'), 'half a picture')
@@ -453,8 +460,34 @@ test('a picture opens beside the chat, fitted to the pane and never larger than 
           return shown.x >= around.x && shown.x + shown.width <= around.x + around.width && shown.width > 200
         })
         .toBe(true)
-      expect(await picture('wide.png').evaluate((image) => getComputedStyle(image).objectFit)).toBe('contain')
+      // Its own shape.
+      const shown = await size('wide.png')
+      expect(shown.width / shown.height).toBeCloseTo(3, 1)
       await shots(page, `picture-wide-${width}`)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    // A tall one, such as a whole page, takes the width and scrolls, also by keyboard.
+    await card('tall.png').click()
+    const around = pane('tall.png').getByRole('group', { name: 'Picture' })
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(picture('tall.png')).toHaveJSProperty('naturalWidth', 1000)
+      await expect
+        .poll(async () => {
+          const [shown, box] = [await size('tall.png'), (await around.boundingBox())!]
+          return shown.width > box.width - 48 && shown.width <= box.width && shown.height > box.height
+        })
+        .toBe(true)
+      // It starts at its top, and all of it can be reached.
+      await around.evaluate((box) => box.scrollTo(0, 0))
+      expect((await size('tall.png')).y).toBeGreaterThanOrEqual((await around.boundingBox())!.y)
+      await shots(page, `picture-tall-${width}`)
+      await around.focus()
+      await page.keyboard.press('End')
+      await expect.poll(() => around.evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop)).toBeLessThan(2)
+      await page.keyboard.press('Home')
+      await expect.poll(() => around.evaluate((box) => box.scrollTop)).toBe(0)
     }
     await page.setViewportSize({ width: 1440, height: 900 })
 

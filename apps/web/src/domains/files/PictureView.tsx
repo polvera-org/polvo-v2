@@ -7,7 +7,7 @@ import { shortName } from '../chat/fileCards'
 import { uiPathToApi } from './spaceFilePaths'
 import './pictureView.css'
 
-/** A picture in an agent's folder, fitted to the pane and never larger than its own size. */
+/** A picture in an agent's folder, at most as wide as the pane and never larger than its own size. */
 export function PictureView({ doc, loadFile }: { doc: Doc; loadFile: (path: string) => Promise<void> }) {
   const spaceId = useContext(BackendContext).space?.id
   useEffect(() => {
@@ -34,7 +34,8 @@ export function PictureView({ doc, loadFile }: { doc: Doc; loadFile: (path: stri
           <span>The file is damaged, or it did not load.</span>
         </div>
       ) : (
-        <div className="pv-picture-view">
+        // Focus, so that the keyboard can scroll a tall one.
+        <div className="pv-picture-view" role="group" aria-label="Picture" tabIndex={0}>
           {!loaded && <span role="status">Loading picture…</span>}
           {src && (
             <img
