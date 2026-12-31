@@ -520,6 +520,9 @@ test('when the answer to "Start over" is lost, the sentence stays to be read', a
   expect(sent).toEqual([])
   expect(await demo(page)).toMatchObject({ state: 'not_connected' })
 
+  // Nothing was begun, so there is nothing to finish.
+  await expect(page.getByRole('button', { name: 'Not now' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Finish later' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Set up again' }).click()
   await expect(now(page).getByRole('heading')).toHaveText('Make the app')
   expect(await demo(page)).toMatchObject({ state: 'in_setup' })
