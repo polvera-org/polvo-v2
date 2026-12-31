@@ -161,7 +161,7 @@ Settings → Arms lists the arms of the hub, the same in every space, each with 
 | --- | --- |
 | **Online** | The arm's connection to the hub is open. The row also says **Ready for workbenches**, or [what is missing](#sandboxes-on-an-arm). An arm that is ready lists its workbenches, of every space, and **Remove** ends one with its files. |
 | **Offline** | It is not. When the arm's program stops, the hub shows this at once; when the network is cut, 30 seconds after the last ping. The arm tries again after 2 seconds, then waits twice as long after each failed try, up to a minute. So after a restart of the hub or a break in the network it comes back without you. |
-| **Needs an update** | The arm runs another version of Polvo than the hub, and the hub refuses it. The row names both versions. See [Update](#update-the-hub-and-its-arms-together). |
+| **Needs an update** | The arm runs another version of Polvo than the hub, and the hub refuses it. The row names both versions, and has **Update** when the arm can do it itself. See [Update](#update-the-hub-and-its-arms-together). |
 
 ### The arm's service
 
@@ -175,6 +175,8 @@ The service runs `polvo arm` as you: a LaunchAgent on macOS, a systemd user serv
 | Start again | `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.polvera.Polvo.Arm.plist` | `systemctl --user start polvo-arm` |
 
 **When it stops for good.** `polvo arm` exits with code 78 when another start cannot help: the computer has not joined, the arm was removed on the hub, or the same arm connected a second time. The log says which, and the service does not start it again. It tries once more at your next login, and stops the same way. On Linux, the unit names that exit code. launchd cannot, so on macOS the LaunchAgent runs `polvo arm` through a line of `sh` that reports 78 as success, and launchd restarts it only after a failure.
+
+**When it starts again.** After any other exit code the service starts it again. `polvo arm` ends with 75 for that when it has [updated itself](#update-the-hub-and-its-arms-together): the service then starts the new version. Both service files set `POLVO_ARM_SERVICE=1`, by which the arm knows that it is run so.
 
 **Do not run `polvo arm` by hand while the service is on.** The hub takes the new connection in place of the service's, and the service stops until your next login. To start it again, press Ctrl+C in the terminal, then run `launchctl kickstart gui/$(id -u)/org.polvera.Polvo.Arm` on macOS or `systemctl --user start polvo-arm` on Linux.
 
@@ -287,13 +289,21 @@ On Linux, `docker ps` shows a second, small container beside each sandbox, with 
 
 ### Update the hub and its arms together
 
-The hub takes only an arm of its own version. After you update the hub, install the same version on each arm, with the command of step 5 of [Join](#join) or the plain [curl command](#install-with-curl), then stop the arm's service and start it again. Until then Settings → Arms shows the arm as **Needs an update** with both versions, and the arm asks again about once a minute.
+The hub takes only an arm of its own version. After you update the hub, Settings → Arms shows each arm as **Needs an update** with both versions, and the arm asks again about once a minute. Choose **Update** in its row. No arm updates by itself, and the workbenches that are open on it end.
+
+- The arm hears of it when it asks the hub again. The hub sends no program and no address: the arm downloads the release of the hub's version from Polvo's releases on GitHub, with the installer that is built into it, and only one that is newer than its own.
+- It starts the new program once, to see that it runs there, and then puts it in the place of the old one, which stays beside it as `polvo.old`. The service starts the new one. A Polvo that serves on the same computer from the same program gets the new version at its next start.
+- A new release can lack the package of one system for some minutes. The row says so, and the arm tries again each time it asks the hub. It installs no other version.
+- When something fails, such as the download or a full disk, the old version goes on and the row says why. Choose **Update** again to try again.
+- When the hub does not answer the new version for five minutes, or the new version ends three times before that, the arm goes back to the old one and says so in its row. It stays there until you choose **Update** again.
+
+**An arm with Polvo 0.2.7 or older cannot do this, and has no Update button.** Update it one last time by hand, with the command of step 5 of [Join](#join), then stop the arm's service and start it again. The plain [curl command](#install-with-curl) is not enough: it keeps the old service file, and **Update** then says that the arm was not started by its service. An arm that you start by hand, without the service, is also updated by hand.
 
 This does not update Sandcrab or the image of the sandboxes. An arm set up before Sandcrab 0.5.5 must [build the image again](#when-the-row-is-ready-and-a-workbench-does-not-open), and so must the hub for [its own image](#run-on-a-vps), or agents have no `rsync` to send files with.
 
-The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. After updating an arm, stop it and start it again.` If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
+The arm's log says the same, with the two versions: `This computer runs Polvo A and the hub runs Polvo B. Update the older one. After updating an arm, stop it and start it again.` The last part is for an update by hand. If the arm is the newer of the two, the older one is the hub: update it, and the arm comes online by itself.
 
-**On a Mac, use the command of step 5 when the arm's service was installed by Polvo 0.2.4 or older.** An update of the program alone keeps the old service file, whose `PATH` has no Homebrew, and the arm then says that it does not find `mke2fs`. With `POLVO_INSTALL_ARM_SERVICE=1` the installer writes the file again and starts the service with it.
+**On a Mac, a service that Polvo 0.2.4 or older installed also has no Homebrew in its `PATH`.** An update of the program alone keeps that file, and the arm then says that it does not find `mke2fs`. With `POLVO_INSTALL_ARM_SERVICE=1` the installer writes the file again and starts the service with it.
 
 ### Remove an arm
 
