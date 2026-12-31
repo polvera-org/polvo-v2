@@ -120,14 +120,21 @@ async fn a_space_connects_changes_and_removes_and_the_secret_never_comes_back() 
         json!({ "bot_token": TOKEN }).to_string()
     );
 
+    // Every open page is told of a removal, also one whose answer got lost.
+    let mut told = fx.storage.event_streams.subscribe(&fx.space_id);
     let (status, answer) = call(&fx, "DELETE", "/slack", None).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(told.try_recv().unwrap().kind, "extensions.changed");
     let stored = fx.storage.extension_connection(&fx.space_id, &slack_id);
     assert!(stored.unwrap().is_none());
     assert_eq!(list(&fx).await[0]["state"], "not_connected");
     assert_eq!(list(&fx).await[0]["credentials"][0]["set"], false);
     let (status, _) = call(&fx, "DELETE", "/slack", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(
+        told.try_recv().is_err(),
+        "told although nothing was removed"
+    );
 }
 
 #[tokio::test]
