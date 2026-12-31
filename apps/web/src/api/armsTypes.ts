@@ -1,9 +1,10 @@
 export type ArmState = 'offline' | 'online' | 'needs_update'
 
-export type ArmUpdateState = 'ready' | 'asked' | 'waiting_for_package' | 'installing' | 'failed'
-
 /** `missing` is the arm's sentence for why it cannot run them. */
 export type ArmWorkbenches = 'ready' | { missing: string }
+
+/** `ready` means that the arm can be asked to update. The rest say how far it is. */
+export type ArmUpdateState = 'ready' | 'asked' | 'waiting_for_package' | 'installing' | 'failed'
 
 /** Another computer of the owner that joined this hub. */
 export interface Arm {
@@ -18,9 +19,9 @@ export interface Arm {
     /** Absent when the arm is too old to name one. */
     arm_version?: string
     hub_version: string
-    /** Absent when the arm cannot update itself to the hub's version. The owner can ask on `ready` and `failed`. */
+    /** Absent when the arm cannot be updated from here: it is too old for that, or newer than the hub. */
     state?: ArmUpdateState
-    /** The arm's sentence for why it failed. */
+    /** The arm's sentence for why it failed. Only with `failed`. */
     message?: string
   }
   /** As the arm said when it connected. Only an online arm has it, and not one that said nothing. */
