@@ -311,3 +311,16 @@ describe('a bare address', () => {
     expect(edited.save()).toBe('[there](https://a.b)\n')
   })
 })
+
+describe('a list that is shown as source', () => {
+  it.each([
+    ['- # h\n- b\n', '* # h\n* b'],
+    ['1. # h\n2. b\n', '1) # h\n2) b'],
+    ['- <b>h</b>\n- b\n', '* <b>h</b>\n* b'],
+  ])('stays apart from its copy: %j', (text, copy) => {
+    const edited = edit(text)
+    edited.do((tr) => duplicateBlock(tr, 0))
+    expect(edited.save()).toBe(`${text}\n${copy}\n`)
+    expect(edit(edited.save()).editor.state.doc.childCount).toBe(2)
+  })
+})
