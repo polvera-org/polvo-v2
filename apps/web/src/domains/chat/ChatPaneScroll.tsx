@@ -1,6 +1,7 @@
-import type { RefObject } from 'react'
+import { useContext, type RefObject } from 'react'
 import type { Agent } from '../../shared/model'
 import type { ThreadState, SpaceInfo, ThreadInfo } from '../../api'
+import { BackendContext } from '../backend/BackendProvider'
 import { ProposalCards, useVisibleProposalCount } from '../proposals/ProposalCards'
 import { ChatBones } from './ChatBones'
 import { ChatContextSummary } from './ChatContextSummary'
@@ -47,15 +48,18 @@ export function ChatPaneScroll({
   olderFocus: RefObject<HTMLButtonElement | null>
   suggest: (prompt: string) => void
 }) {
-  // The projects the agent sees in a run, as the context line names them.
-  const prompt = firstPrompt(state.contextSummary?.projects[0])
+  const attached = useContext(BackendContext).projects
+  // The chat loaded its summary once. The projects of an agent can change while it is open.
+  const projects = agent.projects?.filter((alias) => attached.some((p) => p.alias === alias && p.bound))
+  const summary = state.contextSummary && { ...state.contextSummary, projects: projects ?? state.contextSummary.projects }
+  const prompt = firstPrompt(summary?.projects[0])
   const proposalCount = useVisibleProposalCount(agent.id, thread.id)
   const delegations = useDelegations(space.id, thread.id)
   const workflowRuns = useWorkflowRuns(space.id, thread.id)
   const empty = !state.messages.length && !activeRunId
   return (
     <div className="pv-content-scroll" ref={scroll}>
-      <ChatContextSummary summary={state.contextSummary} />
+      <ChatContextSummary summary={summary} />
       {unknown ? (
         state.status === 'error' ? (
           <div className="pv-content-empty" role="status">

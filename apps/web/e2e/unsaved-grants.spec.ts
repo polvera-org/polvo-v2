@@ -1,0 +1,194 @@
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import { signIn, startPolvo, type Polvo } from './polvo'
+
+type Field = 'skills' | 'projects' | 'credential_aliases'
+
+const settings = async (page: Page, section: string) => {
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Settings', exact: true }).click()
+  await page
+    .getByRole('navigation', { name: 'Settings sections' })
+    .getByRole('button', { name: section, exact: true })
+    .click()
+}
+const group = (page: Page, heading: string) =>
+  page.locator('.pref-group').filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
+
+/** Adds or removes one in the picker of the agent, without saving. */
+const pick = async (page: Page, kind: string, heading: string, name: string) => {
+  await group(page, heading).getByRole('button', { name: `Add ${kind}` }).click()
+  const picker = page.getByRole('dialog', { name: `Add ${kind}` })
+  await picker.getByRole('button', { name: new RegExp(`^${name}`) }).click()
+  await picker.getByRole('button', { name: 'Done' }).click()
+}
+const save = async (page: Page) => {
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+}
+
+test.describe('What an agent is given, while an edit of it is not saved', () => {
+  let polvo: Polvo
+  let page: Page
+  let space: string
+
+  const api = async (method: string, path: string, data?: unknown) => {
+    const res = await page.request.fetch(`${polvo.url}/api/v1/spaces${path}`, {
+      method,
+      headers: { Origin: polvo.url },
+      data,
+    })
+    expect(res.ok(), await res.text()).toBe(true)
+    return res.json()
+  }
+  const has = async (field: Field): Promise<string[]> => (await api('GET', `/${space}`)).agents[0][field]
+  const attach = async (name: string) => {
+    mkdirSync(join(polvo.home, name), { recursive: true })
+    await api('POST', `/${space}/projects`, { local_path: join(polvo.home, name), alias: name })
+  }
+  const addSkill = (name: string) =>
+    api('POST', `/${space}/file`, {
+      root: 'skills',
+      path: `${name}/SKILL.md`,
+      text: `---\nname: ${name}\ndescription: Test\n---\n\nBe careful.\n`,
+    })
+  const addCredential = (alias: string) =>
+    api('POST', `/${space}/credentials/services`, {
+      alias,
+      upstream_origin: 'https://api.example.com',
+      scheme: 'bearer',
+      secret: 'made-up',
+    })
+  /** The main agent has these, and its settings are open. */
+  const start = async (fields: Partial<Record<Field, string[]>>) => {
+    await api('PATCH', `/${space}/agents/polvo`, fields)
+    await page.reload()
+    await settings(page, 'Agents')
+  }
+
+  test.beforeAll(async ({ browser }) => {
+    polvo = await startPolvo(4381, 40)
+    page = await (await browser.newContext({ viewport: { width: 1300, height: 900 } })).newPage()
+    await signIn(page, polvo)
+  })
+  test.beforeEach(async ({}, info) => {
+    const name = `space-${info.testId}-${info.retry}`
+    space = (await api('POST', '', { root_path: join(polvo.dataDir, name), name })).id
+    await page.evaluate((id) => localStorage.setItem('pv2.live-space', JSON.stringify(id)), space)
+  })
+  test.afterAll(async () => {
+    await page?.context().close()
+    await polvo?.stop()
+  })
+
+  test('a project given in Space stays, and the unsaved removal of another is saved', async () => {
+    await attach('first')
+    await attach('second')
+    await start({ projects: ['first', 'second'] })
+    await group(page, 'Projects').getByRole('button', { name: 'Remove second' }).click()
+
+    await settings(page, 'Space')
+    await group(page, 'Projects').getByRole('button', { name: 'Add project' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Add project' })
+    mkdirSync(join(polvo.home, 'third'), { recursive: true })
+    await sheet.getByRole('textbox', { name: 'Project folder' }).fill(join(polvo.home, 'third'))
+    await sheet.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(sheet).toHaveCount(0)
+
+    await settings(page, 'Agents')
+    await expect(group(page, 'Projects').locator('.pref-row strong')).toHaveText(['first', 'third'])
+    await save(page)
+    expect(await has('projects')).toEqual(['first', 'third'])
+  })
+
+  test('a project removed from the space does not come back with an unsaved edit', async () => {
+    await attach('fourth')
+    await attach('fifth')
+    await start({ projects: ['fourth'], skills: [] })
+    await pick(page, 'project', 'Projects', 'fifth')
+    await page.getByLabel('Role', { exact: true }).fill('Pilot')
+
+    await settings(page, 'Space')
+    const row = page.locator('.project-row').filter({ hasText: 'fifth' })
+    await row.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(row).toHaveCount(0)
+    // Added again for nobody, it is not the agent's either.
+    await group(page, 'Projects').getByRole('button', { name: 'Add project' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Add project' })
+    await sheet.getByRole('textbox', { name: 'Project folder' }).fill(join(polvo.home, 'fifth'))
+    await sheet.getByRole('button', { name: 'Polvo' }).click()
+    await sheet.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(sheet).toHaveCount(0)
+
+    await settings(page, 'Agents')
+    await expect(page.getByLabel('Role', { exact: true })).toHaveValue('Pilot')
+    await expect(group(page, 'Projects').locator('.pref-row strong')).toHaveText(['fourth'])
+    await save(page)
+    expect(await has('projects')).toEqual(['fourth'])
+  })
+
+  test('a skill assigned in Skills stays, and a deleted one does not come back', async () => {
+    for (const name of ['alpha', 'beta', 'gamma']) await addSkill(name)
+    await start({ skills: ['alpha'] })
+    await group(page, 'Skills').getByRole('button', { name: 'Remove alpha' }).click()
+    await pick(page, 'skill', 'Skills', 'beta')
+
+    await settings(page, 'Skills')
+    await page.getByRole('button', { name: /^gamma Test/ }).click()
+    const editor = page.getByRole('dialog', { name: 'Edit skill' })
+    await editor.getByRole('group', { name: 'Assigned agents' }).getByRole('button', { name: 'Polvo' }).click()
+    await editor.getByRole('button', { name: 'Save skill' }).click()
+    await expect.poll(() => has('skills')).toEqual(['alpha', 'gamma'])
+    await page.getByRole('button', { name: 'Delete beta', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Delete beta?' }).getByRole('button', { name: 'Delete skill' }).click()
+    await expect(page.getByRole('button', { name: 'Delete beta', exact: true })).toHaveCount(0)
+
+    await settings(page, 'Agents')
+    await expect(group(page, 'Skills').locator('.pref-row strong')).toHaveText(['gamma'])
+    await save(page)
+    expect(await has('skills')).toEqual(['gamma'])
+  })
+
+  test('a credential given elsewhere stays, and a removed one does not come back', async () => {
+    for (const alias of ['one', 'two', 'three']) await addCredential(alias)
+    await start({ credential_aliases: ['one'] })
+    await group(page, 'Credentials').getByRole('button', { name: 'Remove one' }).click()
+    await pick(page, 'credential', 'Credentials', 'two')
+
+    await settings(page, 'Credentials')
+    await page.getByRole('button', { name: /^two/ }).click()
+    const sheet = page.getByRole('dialog', { name: 'Manage credential' })
+    await sheet.getByRole('button', { name: 'Remove credential' }).click()
+    await expect(sheet).toHaveCount(0)
+    // As another tab would.
+    await api('PATCH', `/${space}/agents/polvo`, { credential_aliases: ['one', 'three'] })
+
+    await settings(page, 'Agents')
+    await expect(group(page, 'Credentials').locator('.pref-row strong')).toHaveText(['three'])
+    await save(page)
+    expect(await has('credential_aliases')).toEqual(['three'])
+  })
+
+  test('a project taken away again while it is being saved is still to be saved', async () => {
+    await attach('sixth')
+    await start({ projects: [] })
+    let answer = () => {}
+    const undone = new Promise<void>((done) => (answer = done))
+    await page.route('**/agents/*', async (route) => {
+      if (route.request().method() === 'PATCH') await undone
+      await route.continue()
+    })
+    await pick(page, 'project', 'Projects', 'sixth')
+    const saved = page.waitForResponse((response) => response.request().method() === 'PATCH')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await group(page, 'Projects').getByRole('button', { name: 'Remove sixth' }).click()
+    answer()
+    await saved
+    await page.unroute('**/agents/*')
+    await expect.poll(() => has('projects')).toEqual(['sixth'])
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+    await expect(group(page, 'Projects')).toContainText('No projects assigned.')
+    await save(page)
+    expect(await has('projects')).toEqual([])
+  })
+})

@@ -1,6 +1,7 @@
 import { useContext } from 'react'
 import { SpacePrefix, type Agent, type Doc, type Open, type SaveFile } from '../../shared/model'
 import { setDraft } from '../files/drafts'
+import { forgetTicks } from '../settings/unsavedEdits'
 import { saveSkillFiles } from './saveSkillFiles'
 import type { Skill } from './skill'
 
@@ -13,6 +14,7 @@ export function skillFilePaths(skill: Skill, docs: Doc[]): string[] {
 
 /** Changes to the skills of one space, and to the agents that have them. */
 export function useSkillActions(deps: {
+  spaceId: string
   agents: Agent[]
   docs: Doc[]
   update: (agent: Agent) => Promise<void>
@@ -21,7 +23,7 @@ export function useSkillActions(deps: {
   deleteFile: (path: string) => Promise<void>
   open: Open
 }) {
-  const { agents, docs, update, deleteFile } = deps
+  const { spaceId, agents, docs, update, deleteFile } = deps
   const space = useContext(SpacePrefix)
 
   const saveSkill = async (skill: Skill, agentIds?: string[]) => {
@@ -47,6 +49,7 @@ export function useSkillActions(deps: {
       // A draft that stays would keep the file in the list.
       setDraft(space, path, null)
     }
+    forgetTicks(spaceId, 'skills', skill.id)
   }
 
   return { saveSkill, deleteSkill }

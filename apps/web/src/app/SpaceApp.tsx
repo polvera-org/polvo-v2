@@ -170,7 +170,7 @@ export function SpaceApp({
   const createAgent = () => setModal('New agent')
 
   const skills = useMemo(() => listSkills(docs), [docs])
-  const skillActions = useSkillActions({ ...space, update, open })
+  const skillActions = useSkillActions({ ...space, spaceId: current, update, open })
   const saveSkill = (skill: Skill, assigned?: string[]) => run(skillActions.saveSkill(skill, assigned))
 
   const dock = { page, go, search: () => setModal('Find anything') }

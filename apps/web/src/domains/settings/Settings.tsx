@@ -85,8 +85,12 @@ export function Settings(props: SettingsProps) {
   const [gitOpen, setGitOpen] = useState(false)
   // On a phone the sections are one row that scrolls: a section that is chosen comes into view, once.
   const chosen = useRef<HTMLButtonElement>(null)
+  const shown = useRef(section)
   useEffect(() => {
     chosen.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    // A button inside a section led here, and went with it. The focus goes on from the new section.
+    if (shown.current !== section && document.activeElement === document.body) chosen.current?.focus()
+    shown.current = section
   }, [section])
   return (
     <div className="settings">
