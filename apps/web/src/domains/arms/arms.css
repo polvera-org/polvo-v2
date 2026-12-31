@@ -39,10 +39,49 @@
 .arm-list > li {
   flex-wrap: wrap;
 }
-.arm-workbenches {
+.arm-workbenches,
+.arm-update {
   flex-basis: 100%;
   min-width: 0;
   padding-left: 33px;
+}
+.arm-update {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+/* `.prefs`, so that the settings' own size for a paragraph does not win. */
+.prefs .arm-update p {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* Under the button, room for the longest state, so the rows below stay where they are. */
+.arm-update > button + p {
+  min-height: 2lh;
+}
+.prefs .arm-update > p.arm-update-failed {
+  color: var(--polvo-danger);
+}
+.arm-update > .quiet {
+  min-width: 7rem;
+}
+.arm-update > .quiet[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+.arm-update :is(details, .arm-command) {
+  justify-self: stretch;
+}
+.arm-update summary {
+  font-size: 0.75rem;
+  cursor: pointer;
+  color: var(--accent);
+  width: fit-content;
+}
+.prefs .arm-update details p {
+  margin: 8px 0;
 }
 .arm-workbenches ul {
   margin: 0;
@@ -69,8 +108,12 @@
   column-gap: 6px;
 }
 @media (max-width: 820px) {
-  .arm-workbenches {
+  .arm-workbenches,
+  .arm-update {
     padding-left: 28px;
+  }
+  .arm-update > button + p {
+    min-height: 3lh;
   }
 }
 .arm-command {

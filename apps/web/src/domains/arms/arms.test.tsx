@@ -6,26 +6,84 @@ import { ArmRow } from './ArmRow'
 import { CloneSpace } from './CloneSpace'
 import { JoinArm } from './JoinArm'
 import { WorkbenchList } from './Workbenches'
-import { armAddress, joinCommand, newArm, onlyOnThisComputer } from './arms'
+import { armAddress, joinCommand, newArm, newerThan, onlyOnThisComputer, updateCommand } from './arms'
 
 const studio: Arm = { id: 'a', name: 'studio', state: 'offline', joined_at: '2026-12-26T09:30:00.000Z' }
 
 it('says the state of an arm in words, and what to do for an old one', () => {
   const row = (state: Arm['state'], update?: Arm['update']) =>
-    renderToStaticMarkup(<ArmRow arm={{ ...studio, state, update }} spaceId="s" remove={() => {}} />)
+    renderToStaticMarkup(<ArmRow arm={{ ...studio, state, update }} spaceId="s" remove={() => {}} asked={() => {}} />)
   expect(row('online')).toContain('>Online</span>')
   expect(row('offline')).toContain('>Offline</span>')
   const old = row('needs_update', { arm_version: '0.2.1', hub_version: '0.2.2' })
   expect(old).toContain('>Needs an update</span>')
-  expect(old).toContain('That computer runs Polvo 0.2.1 and the hub runs Polvo 0.2.2. Update the older one.')
+  expect(old).toContain('That computer runs Polvo 0.2.1 and the hub runs Polvo 0.2.2.')
   expect(row('needs_update', { hub_version: '0.2.2' })).toContain('runs an older Polvo and the hub runs Polvo 0.2.2.')
   expect(row('offline')).not.toContain('Install Polvo')
   expect(row('offline')).toContain('aria-label="Remove studio"')
 })
 
+const outdated = (update?: Partial<NonNullable<Arm['update']>>, state: Arm['state'] = 'needs_update') =>
+  renderToStaticMarkup(
+    <ArmRow
+      arm={{ ...studio, state, update: { arm_version: '0.2.8', hub_version: '0.2.9', ...update } }}
+      spaceId="s"
+      remove={() => {}}
+      asked={() => {}}
+    />,
+  )
+
+it('offers to update an arm that can, with the command still within reach', () => {
+  const row = outdated({ state: 'ready' })
+  expect(row).toContain('aria-label="Update studio"')
+  expect(row).not.toContain('aria-disabled')
+  expect(row).toContain('<summary>Update it by hand</summary>')
+  expect(row).toContain(updateCommand('0.2.9'))
+})
+
+it('shows only the command for an arm that cannot update itself', () => {
+  for (const arm_version of ['0.2.7', undefined]) {
+    const row = outdated({ arm_version })
+    expect(row).not.toContain('aria-label="Update studio"')
+    expect(row).not.toContain('<details>')
+    expect(row).toContain('It cannot be updated from here.')
+    expect(row).toContain(updateCommand('0.2.9'))
+  }
+})
+
+it('has neither button nor command for an arm newer than the hub', () => {
+  const row = outdated({ arm_version: '0.2.10' })
+  expect(row).toContain('Update the hub')
+  expect(row).not.toContain('aria-label="Update studio"')
+  expect(row).not.toContain('curl')
+})
+
+it.each([
+  ['asked', 'on and awake', 'Updating…'],
+  ['waiting_for_package', 'Waiting for the package', 'Updating…'],
+  ['installing', 'Installing.', 'Updating…'],
+  ['failed', 'The update failed. The disk is full.', 'Try again'],
+] as const)('says where an update is: %s', (state, words, button) => {
+  const row = outdated({ state, message: state === 'failed' ? 'The disk is full.' : undefined })
+  expect(row).toContain(words)
+  expect(row).toContain(`>${button}</button>`)
+  expect(row.includes('aria-disabled="true"')).toBe(state !== 'failed')
+})
+
+it('goes on saying it while the arm is offline, and is quiet once it is online', () => {
+  expect(outdated({ state: 'installing' }, 'offline')).toContain('Installing.')
+  expect(outdated({ state: 'installing' }, 'online')).not.toContain('arm-update')
+})
+
+it('knows which of two versions is newer', () => {
+  expect(newerThan('0.2.10', '0.2.9')).toBe(true)
+  expect(newerThan('0.2.9', '0.2.10')).toBe(false)
+  expect(newerThan('0.2.9', '0.2.9')).toBe(false)
+})
+
 it('says whether an online arm can run workbenches, or what is missing, as text', () => {
   const row = (workbenches?: Arm['workbenches']) =>
-    renderToStaticMarkup(<ArmRow arm={{ ...studio, state: 'online', workbenches }} spaceId="s" remove={() => {}} />)
+    renderToStaticMarkup(<ArmRow arm={{ ...studio, state: 'online', workbenches }} spaceId="s" remove={() => {}} asked={() => {}} />)
   expect(row('ready')).toContain('>Ready for workbenches</small>')
   const missing = row({ missing: 'This computer cannot run sandboxes: <a href="https://example.com">x</a>.' })
   expect(missing).toContain('This computer cannot run sandboxes: &lt;a href=')

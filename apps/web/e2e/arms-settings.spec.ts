@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
+import { PASSWORD, shots, signIn, skipOnboarding, startPolvo, type Polvo } from './polvo'
 
 let polvo: Polvo
 let armDir: string
@@ -126,7 +126,7 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   // Another computer's words stay in their row.
   expect(await missing.evaluate((text) => text.scrollWidth - text.clientWidth)).toBeLessThanOrEqual(0)
   await expect(page.getByText('Needs an update', { exact: true })).toBeVisible()
-  await expect(page.getByText('That computer runs Polvo 0.2.1 and the hub runs Polvo 0.2.2. Update the older one.')).toBeVisible()
+  await expect(page.getByText('That computer runs Polvo 0.2.1 and the hub runs Polvo 0.2.2.')).toBeVisible()
 
   // The slow arm holds up nothing, and its error stays in its row.
   const studio = page.locator('#arm-1')
@@ -233,4 +233,135 @@ test('a computer joins with a code, shows its state and is removed', async ({ pa
   await expect(listed).toHaveCount(1)
   await expect(listed).toContainText('Home')
   await expect(studio).toBeFocused()
+})
+
+// The update needs an arm of another version: the list and the request are stubbed.
+test('an arm that needs an update is updated from its row', async ({ page }) => {
+  const arm = (id: string, name: string, update: object) => ({
+    id,
+    name,
+    state: 'needs_update',
+    joined_at: '2026-12-26T09:30:00.000Z',
+    update: { arm_version: '0.2.8', hub_version: '0.2.9', ...update },
+  })
+  let studio: object = arm('1', 'studio', { state: 'ready' })
+  await page.route('**/api/v1/arms', (route) =>
+    route.fulfill({
+      json: {
+        v: 1,
+        arms: [studio, arm('2', 'old-mini', { arm_version: '0.2.7' }), arm('3', 'ahead', { arm_version: '0.2.10' })],
+      },
+    }),
+  )
+  let asks = 0
+  await page.route('**/api/v1/arms/1/update', (route) => {
+    expect(route.request().method()).toBe('POST')
+    if (++asks === 1) {
+      const error = { code: 'not_asking', message: 'studio is not asking the hub now.', retry: 'safe' }
+      return route.fulfill({ status: 409, json: { v: 1, error } })
+    }
+    studio = arm('1', 'studio', { state: 'asked' })
+    return route.fulfill({ status: 202 })
+  })
+
+  // The test above set the password and made the space.
+  await page.goto(polvo.url)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByLabel('Password', { exact: true }).press('Enter')
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Arms', exact: true }).click()
+  const row = page.locator('#arm-1')
+  const update = row.getByRole('button', { name: 'Update studio' })
+  await expect(update).toBeVisible()
+  // One that cannot do it has the command and no button, and a newer one has neither.
+  const old = page.locator('#arm-2')
+  await expect(old.getByRole('button', { name: /^Update/ })).toHaveCount(0)
+  await expect(old.locator('code')).toContainText('POLVO_VERSION=0.2.9')
+  const ahead = page.locator('#arm-3')
+  await expect(ahead).toContainText('Update the hub')
+  await expect(ahead.locator('code')).toHaveCount(0)
+  await shots(page, 'arms-update-offered')
+  await row.getByText('Update it by hand').press('Enter')
+  await expect(row.locator('code')).toContainText('install.sh')
+  await shots(page, 'arms-update-by-hand')
+  await row.getByText('Update it by hand').press('Enter')
+
+  // It asks first, and leaving the question keeps the focus.
+  await update.press('Enter')
+  const question = page.getByRole('dialog', { name: 'Update studio?' })
+  await expect(question).toContainText('open workbenches, of every space, end with their files')
+  await shots(page, 'arms-update-question')
+  await question.getByRole('button', { name: 'Cancel' }).press('Enter')
+  await expect(update).toBeFocused()
+  expect(asks).toBe(0)
+
+  // A refusal stays in the question. Then the hub takes it.
+  await update.press('Enter')
+  const confirm = question.getByRole('button', { name: 'Update', exact: true })
+  await confirm.press('Enter')
+  await expect(question.getByRole('alert')).toHaveText('studio is not asking the hub now.')
+  await confirm.press('Enter')
+  const running = row.getByRole('button', { name: 'Updating studio' })
+  await expect(running).toBeFocused()
+  await expect(row.getByRole('status')).toContainText('on and awake')
+  await shots(page, 'arms-update-asked')
+
+  // Each state is said in its place: the row keeps its height, and the button its place and the focus.
+  // Offsets, which the press of a button does not move.
+  const place = () =>
+    running.evaluate((button: HTMLElement) => {
+      const li = button.closest('li')!
+      return [button.offsetTop - li.offsetTop, li.offsetHeight]
+    })
+  const at = await place()
+  const armsChange = () =>
+    page.evaluate(async () => {
+      const post = async (path: string, body?: object) =>
+        (
+          await fetch(`/api/v1/arms/${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: body && JSON.stringify(body),
+          })
+        ).json()
+      const { code } = await post('codes')
+      await post('join', { code, name: 'another' })
+    })
+  const becomes = async (next: object) => {
+    studio = next
+    await armsChange()
+  }
+  await becomes(arm('1', 'studio', { state: 'waiting_for_package' }))
+  await expect(row.getByRole('status')).toContainText('Waiting for the package')
+  expect(await place()).toEqual(at)
+  await shots(page, 'arms-update-waiting')
+  await becomes({ ...arm('1', 'studio', { state: 'installing' }), state: 'offline' })
+  await expect(row.getByRole('status')).toContainText('Installing.')
+  await expect(running).toBeFocused()
+  expect(await place()).toEqual(at)
+  await shots(page, 'arms-update-installing')
+  const why = `The new version got no answer from the hub. ${'x'.repeat(120)}`
+  await becomes(arm('1', 'studio', { state: 'failed', message: why }))
+  const again = row.getByRole('button', { name: 'Try again to update studio' })
+  await expect(again).toBeFocused()
+  await expect(row.getByRole('status')).toContainText(why)
+  expect(await row.getByRole('status').evaluate((text) => text.scrollWidth - text.clientWidth)).toBeLessThanOrEqual(0)
+  await shots(page, 'arms-update-failed')
+  await again.press('Enter')
+  await question.getByRole('button', { name: 'Update', exact: true }).press('Enter')
+  await expect(running).toBeFocused()
+
+  // Online again: nothing more to say, and the focus goes to the row.
+  await becomes({ ...studio, state: 'online', update: undefined })
+  await expect(row).toContainText('Online')
+  await expect(row.getByRole('status')).toHaveCount(0)
+  await expect(row).toBeFocused()
+
+  // Also when it comes back while the question is open.
+  await becomes(arm('1', 'studio', { state: 'ready' }))
+  await update.press('Enter')
+  await becomes({ ...studio, state: 'online', update: undefined })
+  await expect(update).toHaveCount(0)
+  await question.getByRole('button', { name: 'Cancel' }).press('Enter')
+  await expect(row).toBeFocused()
 })

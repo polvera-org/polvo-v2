@@ -13,6 +13,13 @@ export const STATES: Record<ArmState, { words: string; dot: string }> = {
 /** The command that joins another computer to the hub at `hub`. */
 export const joinCommand = (hub: string, code: string) => `polvo arm --hub ${hub} --code ${code}`
 
+/** Installs that version of Polvo on an arm by hand, and writes the file of the arm's service anew. */
+export const updateCommand = (version: string) =>
+  `curl -fsSL https://github.com/polvera-org/polvo-v2/releases/latest/download/install.sh | POLVO_VERSION=${version} POLVO_INSTALL_ARM_SERVICE=1 sh`
+
+/** Whether version `a` of Polvo, such as `0.2.10`, came after version `b`. */
+export const newerThan = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) > 0
+
 /**
  * The folder a clone of `space` goes into: the letters and numbers of its name, in any script, with one
  * hyphen between the runs of them. So it is one plain name, never a path or an option.

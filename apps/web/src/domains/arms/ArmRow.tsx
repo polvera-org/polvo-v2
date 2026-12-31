@@ -1,10 +1,22 @@
 import { DesktopIcon } from '@phosphor-icons/react'
 import type { Arm } from '../../api'
 import { Button } from '../../ui/Button'
+import { ArmUpdate } from './ArmUpdate'
 import { STATES } from './arms'
 import { Workbenches } from './Workbenches'
 
-export function ArmRow({ arm, spaceId, remove }: { arm: Arm; spaceId: string; remove: () => void }) {
+export function ArmRow({
+  arm,
+  spaceId,
+  remove,
+  asked,
+}: {
+  arm: Arm
+  spaceId: string
+  remove: () => void
+  /** The hub took the owner's wish to update this arm. */
+  asked: () => void
+}) {
   const { words, dot } = STATES[arm.state]
   const joined = new Date(arm.joined_at).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })
   return (
@@ -18,7 +30,7 @@ export function ArmRow({ arm, spaceId, remove }: { arm: Arm; spaceId: string; re
         {arm.update && (
           <small>
             That computer runs {arm.update.arm_version ? `Polvo ${arm.update.arm_version}` : 'an older Polvo'} and the hub
-            runs Polvo {arm.update.hub_version}. Update the older one. After updating an arm, stop it and start it again.
+            runs Polvo {arm.update.hub_version}.
           </small>
         )}
         <small>Joined {joined}</small>
@@ -26,6 +38,7 @@ export function ArmRow({ arm, spaceId, remove }: { arm: Arm; spaceId: string; re
       <Button variant="quiet" aria-label={`Remove ${arm.name}`} onClick={remove}>
         Remove
       </Button>
+      <ArmUpdate arm={arm} asked={asked} />
       <Workbenches arm={arm} spaceId={spaceId} />
     </li>
   )
