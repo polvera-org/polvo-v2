@@ -64,7 +64,11 @@ export function useBackendState() {
     // agent under its new id, and an open chat would look deleted.
     const isOpen = next !== null && opened.current === next.id
     opened.current = next?.id ?? null
-    if (!isOpen) listed()
+    if (!isOpen) {
+      listed()
+      // It was about the space before.
+      setDetailError(null)
+    }
     const loaded = next ? await (started ?? loadDetail(next.id)) : { detail: null, gitSpace: false, detailError: null }
     if (opened.current !== (next?.id ?? null)) return false
     setDetail(loaded.detail)

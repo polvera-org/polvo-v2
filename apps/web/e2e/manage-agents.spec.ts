@@ -312,7 +312,7 @@ test.describe.serial('Managing agents', () => {
     await row(page, 'Scout').click()
   })
 
-  test('an agent whose settings did not load is not saved over', async () => {
+  test('an agent whose settings did not load cannot be saved over', async () => {
     const detail = `**/api/v1/spaces/${space}`
     const agents = async () => (await (await page.request.get(`${polvo.url}/api/v1/spaces/${space}`)).json()).agents
     const before = await agents()
@@ -320,9 +320,9 @@ test.describe.serial('Managing agents', () => {
     await page.reload()
     await manage(page)
     await row(page, 'Pixel').click()
-    await page.getByLabel('Name', { exact: true }).fill('Pixel Two')
-    await page.getByRole('button', { name: 'Save changes' }).click()
-    await expect(page.getByText('The settings of this agent did not load.')).toBeVisible()
+    await expect(page.getByRole('alert').filter({ hasText: 'The settings of Pixel did not load.' })).toBeVisible()
+    await expect(page.getByLabel('Name', { exact: true })).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeHidden()
     expect(await agents()).toEqual(before)
     await page.unroute(detail)
     await page.reload()

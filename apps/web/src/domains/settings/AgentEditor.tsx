@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { ArrowUpRightIcon } from '@phosphor-icons/react'
 import { PolvoApiError } from '../../api'
 import { team, type Agent, type Doc, type Membership, type Open } from '../../shared/model'
 import { MarkdownEditor, Sheet } from '../../shared/Preferences'
 import { SearchSelect } from '../../ui/SearchSelect'
 import { Identity } from '../agents/Identity'
+import { BackendContext } from '../backend/BackendProvider'
 import type { Skill } from '../skills/skill'
 import { AgentGrants } from './AgentGrants'
 import { AgentModels } from './AgentModels'
@@ -32,7 +33,7 @@ export function AgentEditor({
 }: {
   agents: Agent[]
   agent: Agent
-  /** False when only the name of the agent is known: an edit cannot be compared with its settings then. */
+  /** False when only the name of the agent is known. Nothing can be edited then: an edit starts from what the agent has. */
   loaded: boolean
   update: (agent: Agent, ticks: Tick[]) => Promise<boolean>
   deleteAgent: (id: string) => Promise<void>
@@ -93,7 +94,7 @@ export function AgentEditor({
       const others = e.ticks.filter((t) => t.grant !== grant || t.id !== id)
       // Back to what the agent has is no edit, unless a save is about to change that.
       const has = grant === 'spaces' ? accessWith(spaces, []) : agent[grant]
-      const undone = loaded && !saving && on === !!has?.includes(id)
+      const undone = !saving && on === !!has?.includes(id)
       return { ...e, ticks: undone ? others : [...others, { grant, id, on }] }
     })
   }
@@ -123,56 +124,88 @@ export function AgentEditor({
     })
   }
   return (
-    <div
-      className="agent-editor"
-      onKeyDown={(e) => {
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-          e.preventDefault()
-          save()
-        }
-      }}
-    >
-      <Identity agent={draft} patch={patch} />
-      <SpaceAccess
-        spaces={spaces}
-        current={current}
-        access={access}
-        toggle={(id) => tick('spaces', id)}
-      />
-      <AgentModels agent={agent} draft={draft} patch={patch} changed={changed} choose={choose} />
-      <Personality
-        key={reset}
-        draft={draft}
-        patch={patch}
-        isMain={isMain}
-        changed={changed}
-        restore={(soul) => {
-          patch({ soul })
-          setReset(reset + 1)
+    <>
+      {!loaded && <NotLoaded name={agent.name} />}
+      {/* Hidden and not gone: a save goes on, and so does a skill that is being written. */}
+      <div
+        className="agent-editor"
+        hidden={!loaded}
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault()
+            save()
+          }
         }}
-        open={open}
-      />
-      <AgentGrants
-        agent={agent}
-        agents={agents}
-        draft={draft}
-        tick={tick}
-        changed={changed}
-        spaceId={current}
-        skills={skills}
-        files={files}
-        addSkill={addSkill}
-        open={open}
-        choose={choose}
-      />
-      <DeleteAgent
-        agent={agent}
-        isMain={isMain}
-        deleteAgent={deleteAgent}
-        openChat={openChat}
-        fail={fail}
-      />
-      <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} saving={saving} failed={failed} cancel={cancel} save={save} />
+      >
+        <Identity agent={draft} patch={patch} />
+        <SpaceAccess
+          spaces={spaces}
+          current={current}
+          access={access}
+          toggle={(id) => tick('spaces', id)}
+        />
+        <AgentModels agent={agent} draft={draft} patch={patch} changed={changed} choose={choose} />
+        <Personality
+          key={reset}
+          draft={draft}
+          patch={patch}
+          isMain={isMain}
+          changed={changed}
+          restore={(soul) => {
+            patch({ soul })
+            setReset(reset + 1)
+          }}
+          open={open}
+        />
+        <AgentGrants
+          agent={agent}
+          agents={agents}
+          loaded={loaded}
+          draft={draft}
+          tick={tick}
+          changed={changed}
+          spaceId={current}
+          skills={skills}
+          files={files}
+          addSkill={addSkill}
+          open={open}
+          choose={choose}
+        />
+        <DeleteAgent
+          agent={agent}
+          isMain={isMain}
+          deleteAgent={deleteAgent}
+          openChat={openChat}
+          fail={fail}
+        />
+        <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} saving={saving} failed={failed} cancel={cancel} save={save} />
+      </div>
+    </>
+  )
+}
+
+/** Stands where the settings of the agent will be. */
+function NotLoaded({ name }: { name: string }) {
+  const { detailError, refresh } = useContext(BackendContext)
+  const [trying, setTrying] = useState(false)
+  if (!detailError)
+    return (
+      <p className="agent-editor" role="status">
+        Loading the settings of {name}…
+      </p>
+    )
+  return (
+    <div className="agent-editor pref-empty" role="alert">
+      <span>The settings of {name} did not load.</span>
+      <Button
+        variant="quiet"
+        onClick={() => {
+          setTrying(true)
+          void refresh().finally(() => setTrying(false))
+        }}
+      >
+        {trying ? 'Loading…' : 'Try again'}
+      </Button>
     </div>
   )
 }

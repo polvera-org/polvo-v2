@@ -65,6 +65,24 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
     await page.reload()
     await settings(page, 'Agents')
   }
+  /** The page reads the open space again, and that fails until `answerAgain`. */
+  const failDetails = async () => {
+    const details = `**/api/v1/spaces/${space}`
+    await page.route(details, (route) => route.fulfill({ status: 500, json: {} }))
+    const failed = page.waitForResponse((res) => res.url().endsWith(`/spaces/${space}`) && res.status() === 500)
+    // The event of this change makes the page read the space again.
+    await api('PATCH', `/${space}/agents/polvo`, { role: 'Lead' })
+    await failed
+    return { answerAgain: () => page.unroute(details) }
+  }
+  const notLoaded = () => page.getByRole('alert').filter({ hasText: 'did not load' })
+  /** Everything of an agent that starts from what it has now. */
+  const expectNothingToEdit = async () => {
+    await expect(page.getByLabel('Role', { exact: true })).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Space access' })).toHaveCount(0)
+    for (const kind of ['skill', 'project', 'credential'])
+      await expect(page.getByRole('button', { name: `Add ${kind}` })).toHaveCount(0)
+  }
 
   test.beforeAll(async ({ browser }) => {
     polvo = await startPolvo(4381, 40)
@@ -203,7 +221,7 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
       (await api('GET', `/${id}`)).agents.some((agent: { id: string }) => agent.id === 'scout')
     const access = async (name: string) => {
       await page.getByRole('button', { name: 'Space access' }).click()
-      await page.getByRole('option', { name: named(name) }).click()
+      await page.getByRole('option').filter({ hasText: name }).click()
       await page.keyboard.press('Escape')
     }
 
@@ -232,13 +250,107 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
     })
 
     test('a save of its access changes only the space that was chosen', async () => {
-      await access('Second')
+      await access(named('Second'))
       await shareFromSecond()
       await save(page)
       expect(await scoutIn(second)).toBe(false)
       expect(await scoutIn(third)).toBe(true)
       expect(await scoutIn(space)).toBe(true)
     })
+
+    test('nothing can be edited after its settings failed to load, and Try again brings them', async () => {
+      await addSkill('epsilon')
+      await api('PATCH', `/${space}/agents/scout`, { skills: ['epsilon'] })
+      await shareFromSecond()
+      const { answerAgain } = await failDetails()
+      await expect(notLoaded()).toContainText('Scout')
+      await expectNothingToEdit()
+
+      // Still away: it says so again, and the focus stays for one more try.
+      const refused = page.waitForResponse((res) => res.url().endsWith(`/spaces/${space}`) && res.status() === 500)
+      await notLoaded().getByRole('button', { name: 'Try again' }).press('Enter')
+      await refused
+      await expect(notLoaded().getByRole('button', { name: 'Try again' })).toBeFocused()
+      await answerAgain()
+      await notLoaded().getByRole('button', { name: 'Try again' }).click()
+      await expect(page.getByLabel('Role', { exact: true })).toHaveValue('Guide')
+      await expect(notLoaded()).toHaveCount(0)
+
+      // Two clicks on what it has are no edit now.
+      await access(named('Third'))
+      await access(named('Third'))
+      await pick(page, 'skill', 'Skills', 'epsilon')
+      await pick(page, 'skill', 'Skills', 'epsilon')
+      await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+      await page.getByLabel('Role', { exact: true }).fill('Pilot')
+      await save(page)
+      expect(await scoutIn(third)).toBe(true)
+      expect((await api('GET', `/${space}`)).agents.find((a: { id: string }) => a.id === 'scout').skills).toEqual([
+        'epsilon',
+      ])
+    })
+
+    test('the last space is not taken away: the server refuses, and the edit stays', async () => {
+      await access('Current')
+      // Elsewhere it leaves the other space, so the open one is its last.
+      await api('PATCH', `/${space}/agents/scout`, { space_ids: [space] })
+      await page.getByRole('button', { name: 'Save changes' }).click()
+      await expect(page.getByText('an agent must remain in at least one space')).toBeVisible()
+      await expect(page.getByText('Unsaved changes')).toBeVisible()
+      expect(await scoutIn(space)).toBe(true)
+    })
+  })
+
+  test('nothing can be edited while the settings of the agent are loading', async () => {
+    await start({})
+    const name = `Slow ${space}`
+    const slow = (await api('POST', '', { root_path: join(polvo.dataDir, name), name })).id
+    await page.reload()
+    await settings(page, 'Agents')
+    let answer = () => {}
+    const held = new Promise<void>((done) => (answer = done))
+    await page.route(`**/api/v1/spaces/${slow}`, async (route) => {
+      await held
+      await route.continue()
+    })
+    // What failed in the space before says nothing about this one.
+    const { answerAgain } = await failDetails()
+    await expect(notLoaded()).toBeVisible()
+    await page.getByRole('button', { name: /^space-/ }).first().click()
+    await page.getByRole('button', { name, exact: true }).click()
+    await settings(page, 'Agents')
+    await expect(page.getByRole('status').filter({ hasText: 'Loading the settings of Polvo' })).toBeVisible()
+    await expect(notLoaded()).toHaveCount(0)
+    await expectNothingToEdit()
+    answer()
+    await expect(page.getByLabel('Role', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Space access' })).toBeVisible()
+    await page.unroute(`**/api/v1/spaces/${slow}`)
+    await answerAgain()
+  })
+
+  test('an open list closes when the settings fail to load', async () => {
+    await addSkill('zeta')
+    await start({ skills: ['zeta'] })
+    await group(page, 'Skills').getByRole('button', { name: 'Add skill' }).click()
+    const picker = page.getByRole('dialog', { name: 'Add skill' })
+    await expect(picker).toBeVisible()
+    const { answerAgain } = await failDetails()
+    await expect(notLoaded()).toBeVisible()
+    await expect(picker).toHaveCount(0)
+    await answerAgain()
+  })
+
+  test('a skill that is being written stays when the settings fail to load', async () => {
+    await start({ skills: [] })
+    await group(page, 'Skills').getByRole('button', { name: 'Add skill' }).click()
+    await page.getByRole('dialog', { name: 'Add skill' }).getByRole('button', { name: 'Create skill' }).click()
+    const editor = page.getByRole('dialog', { name: 'New skill' })
+    await editor.getByLabel('Name').fill('Half written')
+    const { answerAgain } = await failDetails()
+    await expect(notLoaded()).toBeAttached()
+    await expect(editor.getByLabel('Name')).toHaveValue('Half written')
+    await answerAgain()
   })
 
   test('an unsaved removal stays while the settings of the agent are not loaded', async () => {
@@ -247,18 +359,13 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
     await group(page, 'Skills').getByRole('button', { name: 'Remove delta' }).click()
     await settings(page, 'Space')
 
-    const details = `**/api/v1/spaces/${space}`
-    await page.route(details, (route) => route.fulfill({ status: 500, json: {} }))
-    const failed = page.waitForResponse((res) => res.url().endsWith(`/spaces/${space}`) && res.status() === 500)
-    // The event of this change makes the page read the space again.
-    await api('PATCH', `/${space}/agents/polvo`, { role: 'Lead' })
-    await failed
+    const { answerAgain } = await failDetails()
     // Only the loaded details have the projects of the space.
     await expect(group(page, 'Projects')).toHaveCount(0)
     await settings(page, 'Agents')
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await expect(notLoaded()).toBeVisible()
 
-    await page.unroute(details)
+    await answerAgain()
     await api('PATCH', `/${space}/agents/polvo`, { role: 'Pilot' })
     await expect(page.getByLabel('Role', { exact: true })).toHaveValue('Pilot')
     await expect(group(page, 'Skills')).toContainText('No skills assigned.')
