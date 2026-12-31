@@ -235,8 +235,11 @@ RestartPreventExitStatus=78
 WantedBy=default.target
 EOF
 
-  # `enable --now` leaves an arm that runs already on its old program.
-  systemctl --user stop "$POLVO_ARM_SYSTEMD_UNIT" >/dev/null 2>&1 || true
+  # `enable --now` leaves an arm that runs already on its old program. A restart is one job of
+  # systemd, so the arm comes back also when this script ends in the middle of it. Without the reload
+  # it would come back with its old unit.
+  { systemctl --user daemon-reload && systemctl --user try-restart "$POLVO_ARM_SYSTEMD_UNIT"; } \
+    >/dev/null 2>&1 || true
   enable_linux_user_service "$POLVO_ARM_SYSTEMD_UNIT" "The arm"
 }
 

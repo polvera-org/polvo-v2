@@ -507,7 +507,7 @@ async fn an_arm_newer_than_its_hub_is_told_to_update_the_older_one() {
         body["error"]["message"],
         format!(
             "This computer runs Polvo 999.0.0 and the hub runs Polvo {VERSION}. Update the older \
-             one. After updating an arm, stop it and start it again."
+             one. Settings → Arms on the hub says how."
         )
     );
 }

@@ -1,11 +1,13 @@
 mod support;
 
 use std::net::TcpListener;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use serde_json::Value;
-use support::wait_until;
+use tokio::io::{AsyncBufReadExt, BufReader, Lines};
+use tokio::process::{Child, ChildStdout};
 
 fn polvo_bin() -> &'static str {
     env!("CARGO_BIN_EXE_polvo")
@@ -82,26 +84,46 @@ async fn the_server_and_an_arm_may_open_more_files_than_a_system_gives_at_first(
     }
 }
 
+/// A server of this test that listens, its port, and its output, which has to stay open for it.
+/// An answer on the port would not show that: after the port was chosen, another test's server
+/// may have taken it, and answers before this one has written its key.
+async fn serve_demo_space(data: &Path) -> (Child, u16, Lines<BufReader<ChildStdout>>) {
+    for _ in 0..5 {
+        let free = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let mut server = tokio::process::Command::new(polvo_bin())
+            .args(["serve", "--no-open", "--runtime", "scripted"])
+            .args(["--dev-space", "demo", "--port", &port.to_string()])
+            .arg("--data-dir")
+            .arg(data)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut output = BufReader::new(server.stdout.take().unwrap()).lines();
+        let listens = async {
+            while let Some(line) = output.next_line().await.unwrap() {
+                if line.starts_with("Polvo server listening") {
+                    return true;
+                }
+            }
+            // It ended: the port was taken.
+            false
+        };
+        let listens = tokio::time::timeout(Duration::from_secs(20), listens).await;
+        if listens.expect("the server starts within 20 s") {
+            return (server, port, output);
+        }
+    }
+    panic!("the server did not start");
+}
+
 #[tokio::test]
 async fn ctrl_c_stops_the_server_while_a_page_follows_a_space() {
     let data = tempfile::TempDir::new().unwrap();
-    let free = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = free.local_addr().unwrap().port();
-    drop(free);
-    let mut server = Command::new(polvo_bin())
-        .args(["serve", "--no-open", "--runtime", "scripted"])
-        .args(["--dev-space", "demo", "--port", &port.to_string()])
-        .arg("--data-dir")
-        .arg(data.path())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    wait_until(Duration::from_secs(20), || {
-        std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
-    })
-    .await;
-
+    let (mut server, port, _output) = serve_demo_space(data.path()).await;
     let key = std::fs::read_to_string(data.path().join("install.key")).unwrap();
     let spaces = format!("http://127.0.0.1:{port}/api/v1/spaces");
     let get = |url: String| {
@@ -115,7 +137,7 @@ async fn ctrl_c_stops_the_server_while_a_page_follows_a_space() {
     let stream = get(format!("{spaces}/{space_id}/events")).await.unwrap();
     assert!(stream.status().is_success());
 
-    let pid = server.id().to_string();
+    let pid = server.id().unwrap().to_string();
     assert!(
         Command::new("kill")
             .args(["-INT", &pid])
@@ -123,17 +145,11 @@ async fn ctrl_c_stops_the_server_while_a_page_follows_a_space() {
             .unwrap()
             .success()
     );
-    let mut stopped = None;
-    for _ in 0..100 {
-        stopped = server.try_wait().unwrap();
-        if stopped.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    if stopped.is_none() {
-        server.kill().unwrap();
-        server.wait().unwrap();
-    }
-    assert!(stopped.expect("the server stops within 5 s").success());
+    let stopped = tokio::time::timeout(Duration::from_secs(5), server.wait()).await;
+    assert!(
+        stopped
+            .expect("the server stops within 5 s")
+            .unwrap()
+            .success()
+    );
 }
