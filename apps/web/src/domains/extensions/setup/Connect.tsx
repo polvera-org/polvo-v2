@@ -225,7 +225,7 @@ export function Connect({
               <Bone width="70%" at={0.3} />
             </div>
           ) : (
-            <Bar close={way.close}>
+            <Bar close={way.close} leave="Not now">
               <Button variant="primary" onClick={() => void getAddress()}>
                 Set up again
               </Button>

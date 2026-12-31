@@ -222,7 +222,7 @@ export function ExtensionPage({
         </section>
       )}
       {!connected && events}
-      {openSetup && (connected || (extension.state === 'not_connected' && !extension.error)) && (
+      {openSetup && (connected || !extension.error) && (
         <section className="stack pref-group">
           <p>
             {connected

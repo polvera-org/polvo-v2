@@ -84,12 +84,25 @@ export function Frame({
 }
 
 /** The actions of a stage. They stay in sight on a long page. */
-export function Bar({ close, hint, error, children }: { close?: () => void; hint?: string; error?: string; children?: ReactNode }) {
+export function Bar({
+  close,
+  leave = 'Finish later',
+  hint,
+  error,
+  children,
+}: {
+  close?: () => void
+  /** The words of the way out. */
+  leave?: string
+  hint?: string
+  error?: string
+  children?: ReactNode
+}) {
   return (
     <div className="setup-bar">
       {close && (
         <Button variant="quiet" onClick={close}>
-          Finish later
+          {leave}
         </Button>
       )}
       <small className={error ? 'field-error' : undefined} role={error ? 'alert' : undefined}>
