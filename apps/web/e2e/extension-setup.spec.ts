@@ -453,6 +453,7 @@ test('what a setup saved can be removed, also when the setup cannot go on', asyn
   })
   await openDemo(page)
   await expect(page.getByRole('alert')).toHaveText(why)
+  await expect(page.getByRole('button', { name: 'Open the setup' })).toHaveCount(0)
   await look(page, 'setup-unreadable')
   await remove()
   await page.unrouteAll({ behavior: 'wait' })
@@ -574,4 +575,28 @@ test('a removal elsewhere leaves another tab not connected, with what was typed 
   await other.waitForTimeout(500)
   expect(sent).toEqual([])
   expect(await demo(page)).toMatchObject({ state: 'not_connected' })
+})
+
+test('a setup that was started elsewhere opens from the page of the extension', async ({ page }) => {
+  await start(page, 4330, '--public-url', 'https://polvo.example.com')
+  const path = `/spaces/${spaceId}/extensions/demo`
+  await api(page, 'PUT', path, { credentials: { token: TOKEN } })
+  await openDemo(page)
+  await expect(page.locator('.extension-title')).toContainText('Connected')
+
+  // The page reads the list again only when both changes are made.
+  let release = () => {}
+  const made = new Promise<void>((done) => (release = done))
+  await page.route(`**/spaces/${spaceId}/extensions`, async (route) => {
+    await made
+    await route.continue()
+  })
+  await api(page, 'DELETE', path)
+  await api(page, 'PUT', `${path}/setup`, { credentials: { signing_secret: SECRET } })
+  release()
+
+  await expect(page.locator('.extension-title')).toContainText('Setup not finished')
+  await look(page, 'setup-page-half')
+  await page.getByRole('button', { name: 'Open the setup' }).click()
+  await expect(now(page).getByRole('heading')).toHaveText('Let Demo check the address')
 })
