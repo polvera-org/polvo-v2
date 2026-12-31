@@ -119,7 +119,12 @@ pub(super) async fn stay_connected(
                                 println!("The update is installed. The arm starts again.");
                                 return Ok(ArmEnd::StartAgain);
                             }
-                            Err(NotInstalled::NoPackageYet) => step = WaitingForPackage.into(),
+                            Err(NotInstalled::NoPackageYet) if step.state == Installing => {
+                                println!("The package of the update is not there yet.");
+                                step = WaitingForPackage.into();
+                                continue;
+                            }
+                            Err(NotInstalled::NoPackageYet) => {}
                             Err(NotInstalled::Failed(why)) => {
                                 step = failed(format!("{why:#}"));
                                 println!("The update failed: {why:#}");

@@ -521,9 +521,9 @@ async fn a_package_that_is_not_there_yet_is_waited_for() {
     }
     command = linked;
     let mut arm = command.kill_on_drop(true).spawn().unwrap();
-    while computer.asked_for().is_empty() {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    // The hub hears of it at once, and not at the next ask.
+    let waits = computer.says("waiting_for_package");
+    timeout(Duration::from_secs(20), waits).await.unwrap();
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(arm.try_wait().unwrap().is_none());
     computer.publish(NEW, &version(NEW, "exit 7"));
@@ -531,7 +531,8 @@ async fn a_package_that_is_not_there_yet_is_waited_for() {
     let ended = ended.expect("the arm did not try again").unwrap();
     assert_eq!(ended.code(), Some(START_AGAIN_EXIT_CODE));
     let heard = computer.heard.lock().unwrap().clone();
-    assert_eq!(heard, ["ready", "installing", "waiting_for_package"]);
+    let waited = "waiting_for_package";
+    assert_eq!(heard, ["ready", "installing", waited, waited]);
     assert!(!computer.asked_for().contains("998.0.0"));
     assert!(
         fs::symlink_metadata(computer.path("links/polvo"))
