@@ -13,8 +13,9 @@ import {
   type RenderContext,
 } from '@tiptap/core'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
+import type { Mark, MarkType, Node as EditorNode } from '@tiptap/pm/model'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
-import { ReplaceAroundStep } from '@tiptap/pm/transform'
+import { Mapping, ReplaceAroundStep } from '@tiptap/pm/transform'
 import StarterKit from '@tiptap/starter-kit'
 import { barAtCaret } from './blockBar'
 import { blockAtCaret, isProperties, moveBlock, nextTo } from './blocks'
@@ -266,6 +267,53 @@ const MoveBlock = Extension.create({
   },
 })
 
+/** A link whose words are its address leads where they say, also after they change. */
+const AddressWords = Extension.create({
+  name: 'addressWords',
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      appendTransaction: (transactions, { doc: before }, { doc, tr, schema }) => {
+        if (!transactions.some((transaction) => transaction.docChanged)) return null
+        const mapping = new Mapping()
+        transactions.forEach((transaction) => mapping.appendMapping(transaction.mapping))
+        for (const old of linksIn(before, schema.marks.link)) {
+          const { href } = old.mark.attrs
+          // What stands before the words in the address, such as `mailto:`.
+          const scheme = href.slice(0, -old.words.length)
+          if (!href.endsWith(old.words) || !/^(?:(?:https?:\/\/|mailto:)?)$/.test(scheme)) continue
+          const from = mapping.mapResult(old.from, 1)
+          const to = mapping.map(old.to, -1)
+          // A link that was not there all along, as after the file was read again, says what it says.
+          if (from.deletedBefore && from.deletedAfter) continue
+          for (const link of linksIn(doc, schema.marks.link)) {
+            if (link.to <= from.pos || link.from >= to || !link.mark.eq(old.mark) || link.words === old.words) continue
+            const next = scheme + link.words
+            if (/\s/.test(link.words) || !isWebAddress(next)) continue
+            tr.removeMark(link.from, link.to, link.mark)
+            tr.addMark(link.from, link.to, schema.marks.link.create({ ...link.mark.attrs, href: next }))
+          }
+        }
+        return tr.docChanged ? tr : null
+      },
+    }),
+  ],
+})
+
+/** Each link of a document with its words, also where bold or italics cut it into pieces. */
+function linksIn(doc: EditorNode, type: MarkType) {
+  const links: { mark: Mark; words: string; from: number; to: number }[] = []
+  doc.descendants((node, pos) => {
+    const mark = node.isText && type.isInSet(node.marks)
+    if (!mark) return
+    const last = links.at(-1)
+    if (last && last.to === pos && last.mark.eq(mark)) {
+      last.words += node.text
+      last.to += node.nodeSize
+    } else links.push({ mark, words: node.text!, from: pos, to: pos + node.nodeSize })
+  })
+  return links
+}
+
 /** The number of the block in the file that a node was made from. */
 const BlockNumber = Extension.create({
   name: 'blockNumber',
@@ -365,6 +413,7 @@ export const markdownExtensions = [
   SourceBlock,
   KeepSource,
   MoveBlock,
+  AddressWords,
   BlockNumber,
   Extension.create({ name: 'blockLooks', addProseMirrorPlugins: () => [barAtCaret, codeColours] }),
 ]

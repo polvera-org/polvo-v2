@@ -280,3 +280,34 @@ describe('a block put into a list', () => {
     )
   })
 })
+
+/** Types `added` after `words`. */
+function type({ editor, caret }: ReturnType<typeof edit>, words: string, added: string) {
+  caret(words)
+  editor.view.dispatch(editor.state.tr.insertText(added))
+}
+
+describe('a bare address', () => {
+  it.each([
+    ['https://a.b/c_d\n', 'c_', 'https://a.b/c_newd\n'],
+    ['see www.a.b/cd now\n', '/c', 'see www.a.b/cnewd now\n'],
+    ['me@a.bcd\n', 'me', 'menew@a.bcd\n'],
+    ['https://a.b/c_d\n', 'c_d', 'https://a.b/c_dnew\n'],
+    ['[https://a.b/c_d](https://a.b/c_d)\n', 'c_', 'https://a.b/c_newd\n'],
+    ['[https://a.b/c_d](https://else.where)\n', 'c_', '[https://a.b/c_newd](https://else.where)\n'],
+    ['[the page](https://a.b)\n', 'the', '[thenew page](https://a.b)\n'],
+  ])('leads where its words say after they change: %j', (text, words, saved) => {
+    const edited = edit(text)
+    type(edited, words, 'new')
+    expect(edited.save()).toBe(saved)
+    undo(edited.editor.state, edited.editor.view.dispatch)
+    expect(edited.save()).toBe(text)
+  })
+
+  it('keeps its link when other words take its place', () => {
+    const edited = edit('https://a.b\n')
+    edited.editor.commands.setTextSelection({ from: 1, to: 12 })
+    edited.editor.view.dispatch(edited.editor.state.tr.insertText('there'))
+    expect(edited.save()).toBe('[there](https://a.b)\n')
+  })
+})
