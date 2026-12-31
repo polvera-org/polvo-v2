@@ -5,6 +5,7 @@ import { Editor, Extension, type JSONContent } from '@tiptap/core'
 import { undo } from '@tiptap/pm/history'
 import { NodeSelection, type Transaction } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
+import { blockChoices, putBlock } from './blockKinds'
 import { addBelow, blockAtCaret, deleteBlock, duplicateBlock, moveBlock, nextTo, placeFor } from './blocks'
 import { openMarkdown, saveMarkdown } from './markdownDocument'
 import { markdownExtensions } from './markdownExtensions'
@@ -253,4 +254,29 @@ it('Nothing gets above the properties', () => {
   expect(editor.state.doc.eq(doc)).toBe(true)
   editor.view.dispatch(editor.state.tr.delete(0, doc.child(0).nodeSize))
   expect(save()).toMatch(/^\s*One/)
+})
+
+/** Puts the caret after `words` and takes the block from the menu of "/". */
+function choose({ editor, caret }: ReturnType<typeof edit>, words: string, name: string) {
+  caret(words)
+  editor.view.dispatch(editor.state.tr.insertText(' /x'))
+  const to = editor.state.selection.from
+  putBlock(editor, blockChoices.find((kind) => kind.name === name)!, { from: to - 3, to })
+}
+
+describe('a block put into a list', () => {
+  it.each(['    ', '\t'])('indented by %j opens again as the same list', (indent) => {
+    const edited = edit(`- one\n- two\n${indent}- deep\n`)
+    choose(edited, 'two', 'Code block')
+    opensAgain(edited)
+  })
+
+  it.each(['  ', '    '])('as a divider into a nested item leaves it nested (%j)', (indent) => {
+    const edited = edit(`- one\n- two\n${indent}- deep\n`)
+    choose(edited, 'deep', 'Divider')
+    expect(edited.save()).toBe('- one\n- two\n  - deep\n\n    ---\n')
+    expect(String(edit(edited.save()).editor.state.doc)).toBe(
+      'doc(bulletList(listItem(paragraph("one")), listItem(paragraph("two"), bulletList(listItem(paragraph("deep"), horizontalRule)))))',
+    )
+  })
 })
