@@ -266,7 +266,7 @@ The test did not try the other devices of your local network. Nothing in Docker'
 
 Nothing in a workbench listens by itself. But when a program there opens a port, on anything but its `127.0.0.1`, the arm itself and every container on Docker's default network can connect to it, the other workbenches of any space among them.
 
-Lend a Linux computer only if the agents of your hub may reach all of this. On a Mac, a workbench reached the internet. The metadata address did not answer, and of the few ports tried on its gateway only DNS did. libkrun is meant to block the Mac and its local network; that is not proven.
+Lend a Linux computer only if the agents of your hub may reach all of this. On a Mac, a workbench reached the internet. The metadata address did not answer, and of the few ports tried on its gateway only DNS did. The router of the local network answered a Mac on ports 53, 80 and 443, and no workbench on two Macs. libkrun is meant to block the Mac and all of its local network; beyond the router that is [not proven](#not-yet-tried).
 
 #### Limits of a workbench
 
@@ -349,7 +349,7 @@ These were not tried:
 - **The rest of Git on an arm on a Mac.** The clone and the push above are all that was reported. Not checked there: that `git pull` and `git push` ask for nothing typed, that the Keychain holds no new entry afterwards, and a task moved by a push. Whether the `git` was Apple's or Homebrew's is not known.
 - **The LaunchAgent stopped and started by hand,** with the two `launchctl` commands of [The arm's service](#the-arms-service): that the arm goes offline when you stop it and comes back when you start it. The restart above was one command, not a stop and a later start.
 - **`polvo-arm.service` at login,** and that the arm goes offline when you stop it.
-- **The rest of workbenches on a Mac:** [the steps](#set-up-a-mac) typed by hand, with an installer that takes the latest Sandcrab; step 4 there, on an arm that joined before its setup; a Mac that has libkrun from an older Sandcrab; and that a workbench cannot reach the Mac or its local network: a first try got no answer, but did not show that anything there would have answered.
+- **The rest of workbenches on a Mac:** [the steps](#set-up-a-mac) typed by hand, with an installer that takes the latest Sandcrab; step 4 there, on an arm that joined before its setup; a Mac that has libkrun from an older Sandcrab; and that a workbench cannot reach the Mac or the devices of its local network other than the router. The Mac's own address gave no answer, but nothing was shown to listen there. No other device was tried.
 - **The steps of [Set up a Linux arm](#set-up-a-linux-arm), as written, on a computer with Docker.** A test on GitHub installs Sandcrab and builds the image the same way, and opens a workbench, uses `ssh`, `rsync` and `scp` in it and removes it on real Docker, with hub and arm in one program. With the two as separate programs, the row and both tools were tried against a stand-in for Docker, which runs no container; `ssh` was not tried there.
 - **A hub on your home network, macOS 15 or later.** The hub of the Mac above is not on its home network. macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
 
