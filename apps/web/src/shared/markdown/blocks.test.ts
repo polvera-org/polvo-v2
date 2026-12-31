@@ -324,3 +324,12 @@ describe('a list that is shown as source', () => {
     expect(edit(edited.save()).editor.state.doc.childCount).toBe(2)
   })
 })
+
+describe('a list item that starts with a code block', () => {
+  it.each(['- ```\n  code\n  ```\n', '1. ```js\n   code\n   ```\n2. b\n'])('has no empty first line after a change: %j', (text) => {
+    const edited = edit(text)
+    type(edited, 'code', 'X')
+    expect(edited.save()).toBe(text.replace('code', 'codeX'))
+    opensAgain(edited)
+  })
+})

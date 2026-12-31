@@ -54,7 +54,9 @@ function renderItem(sign: string, node: JSONContent, h: MarkdownRendererHelpers,
     const part = h.renderChild?.(child, i) ?? ''
     // Only a list and a code block can follow the line above without an empty line.
     const follows = !text || /^(?:(?:[-*+]|1[.)]) \S|```|~~~)/.test(part)
-    if (part) text += (i ? (follows ? '\n' : '\n\n') : '') + part
+    // An item whose first line is empty can start with its code on the line of the sign.
+    const first = !i || (!text && /^(?:```|~~~)/.test(part))
+    if (part) text += (first ? '' : follows ? '\n' : '\n\n') + part
   })
   return `${sign} ${text}`.replace(/\n(?!\n|$)/g, '\n' + ' '.repeat(indent)).trimEnd()
 }
