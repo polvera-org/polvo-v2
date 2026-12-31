@@ -28,6 +28,9 @@ export function Extensions({
   const [error, setError] = useState<string>()
   // The one whose page is open. `setup`: at its setup, which stays open after it connected the space.
   const [open, setOpen] = useState<{ id: string; setup?: boolean } | null>(null)
+  // The owner opened the setup of one that has nothing saved, and its address is still to be asked for. Only a
+  // click sets this: a connection that goes away while a page is open is not set up again.
+  const unasked = useRef(false)
   // The one whose row gets the focus when its page closes.
   const [left, setLeft] = useState<string>()
 
@@ -66,10 +69,12 @@ export function Extensions({
   }, [load, listed, spaceId])
   const setup = extension?.setup
   // What is saved for it cannot be read: only its page can remove that.
-  const settingUp = !!setup && (extension.state === 'connected' ? !!open?.setup : !extension.error)
-  useEffect(() => {
-    if (settingUp && open && !open.setup) setOpen({ ...open, setup: true })
-  }, [settingUp, open, setOpen])
+  const settingUp = !!setup && !!open?.setup && (extension.state === 'connected' || !extension.error)
+  // One that is not connected opens at its setup.
+  const show = (next: ExtensionInfo, atSetup = next.state !== 'connected' && !next.error) => {
+    unasked.current = atSetup && next.state === 'not_connected'
+    setOpen({ id: next.id, setup: atSetup })
+  }
 
   // The row of the one that was left is gone with its connection: the focus goes to the top of the list.
   const intro = useRef<HTMLParagraphElement>(null)
@@ -100,6 +105,7 @@ export function Extensions({
         agents={agents}
         files={files}
         open={openPane}
+        unasked={unasked}
         saved={saved}
         reload={load}
         close={close}
@@ -122,7 +128,7 @@ export function Extensions({
           await load()
           setLeft(extension.id)
         }}
-        openSetup={setup && (() => setOpen({ id: extension.id, setup: true }))}
+        openSetup={setup && (() => show(extension, true))}
         close={close}
       />
     )
@@ -159,7 +165,7 @@ export function Extensions({
       {!!extensions?.length && (
         <div className="extension-list">
           {extensions.map((e) => (
-            <Button key={e.id} className="pref-row" autoFocus={e.id === left} onClick={() => setOpen({ id: e.id })}>
+            <Button key={e.id} className="pref-row" autoFocus={e.id === left} onClick={() => show(e)}>
               <PuzzlePieceIcon size={20} />
               <span className="pref-copy">
                 <strong>{e.title}</strong>

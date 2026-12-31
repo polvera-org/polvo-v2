@@ -222,9 +222,13 @@ export function ExtensionPage({
         </section>
       )}
       {!connected && events}
-      {connected && openSetup && (
+      {openSetup && (connected || (extension.state === 'not_connected' && !extension.error)) && (
         <section className="stack pref-group">
-          <p>Go through the steps again, for example to test the connection.</p>
+          <p>
+            {connected
+              ? 'Go through the steps again, for example to test the connection.'
+              : 'The setup leads you through it, step by step.'}
+          </p>
           <div>
             <Button variant="quiet" onClick={openSetup}>
               Open the setup

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState, type RefObject } from 'react'
 import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 import {
   connectExtension,
@@ -43,6 +43,7 @@ export function Connect({
   setup,
   way,
   again,
+  unasked,
   saved,
   reload,
   done,
@@ -53,6 +54,7 @@ export function Connect({
   way: Way
   /** A field that the owner came back to give again. */
   again?: string
+  unasked: RefObject<boolean>
   saved: (next: ExtensionInfo) => void
   reload: () => Promise<void>
   /** `last`: nothing comes after it. */
@@ -76,22 +78,26 @@ export function Connect({
   // The address comes first: what the owner makes in the other service holds it.
   const lacksAddress = extension.state === 'not_connected' && needsAddress(setup)
   const [addressError, setAddressError] = useState<string>()
+  const [asking, setAsking] = useState(() => unasked.current && lacksAddress)
   const show = useRef(saved)
   show.current = saved
   const getAddress = async () => {
+    setAsking(true)
     setAddressError(undefined)
     try {
       const next = await alone(spaceId, id, () => setUpExtension(spaceId, id, {}))
-      if (next) show.current(next)
+      // Without one, a page that was here before still asks, and its answer arrives here too.
+      if (!next) return
+      show.current(next)
     } catch (err) {
       setAddressError(because(err))
     }
+    setAsking(false)
   }
-  const ask = useRef(getAddress)
-  ask.current = getAddress
   useEffect(() => {
-    if (lacksAddress) void ask.current()
-  }, [lacksAddress])
+    unasked.current = false
+    if (asking) void getAddress()
+  }, [])
 
   useEffect(() => {
     if (redo) document.querySelector<HTMLElement>('.setup [aria-current="step"] input')?.focus()
@@ -171,21 +177,63 @@ export function Connect({
     }
   }
 
+  // It stays where it is whatever the page behind it shows, so what it says can be read.
+  const question = startingOver && (
+    <ConfirmRemoval
+      title={`Start over with ${title}?`}
+      action="Start over"
+      remove={async () => {
+        const sent = alone(spaceId, id, () => disconnectExtension(spaceId, id))
+        if (!sent) throw new Error('Polvo is still saving. Try again in a moment.')
+        await sent
+        dropDraft(spaceId, id)
+        setDraft(draftOf(spaceId, id))
+        setPostOnly(false)
+        setRedo(undefined)
+        const fresh = needsAddress(setup)
+        setAsking(fresh)
+        await reload()
+        if (fresh) void getAddress()
+      }}
+      close={() => setStartingOver(false)}
+    >
+      This deletes what you gave Polvo for {title}, and its address. What you made in {title} stays there, but works only
+      with the new address.
+    </ConfirmRemoval>
+  )
+
   if (lacksAddress)
     return (
-      <Frame way={way} title={`Connect ${title}`} lead="A moment: Polvo makes an address for this space.">
-        {addressError ? (
-          <Failed retry={() => void getAddress()}>
-            <b>Polvo could not begin.</b> {addressError}
-          </Failed>
-        ) : (
-          <div className="bones stack" aria-hidden>
-            <Bone width="55%" at={0.1} />
-            <Bone width="100%" height={38} at={0.2} />
-            <Bone width="70%" at={0.3} />
-          </div>
-        )}
-      </Frame>
+      <>
+        <Frame
+          way={way}
+          title={`Connect ${title}`}
+          lead={
+            asking || addressError
+              ? 'A moment: Polvo makes an address for this space.'
+              : 'Not connected: this space has nothing saved for it.'
+          }
+        >
+          {addressError ? (
+            <Failed retry={() => void getAddress()}>
+              <b>Polvo could not begin.</b> {addressError}
+            </Failed>
+          ) : asking ? (
+            <div className="bones stack" aria-hidden>
+              <Bone width="55%" at={0.1} />
+              <Bone width="100%" height={38} at={0.2} />
+              <Bone width="70%" at={0.3} />
+            </div>
+          ) : (
+            <Bar close={way.close}>
+              <Button variant="primary" onClick={() => void getAddress()}>
+                Set up again
+              </Button>
+            </Bar>
+          )}
+        </Frame>
+        {question}
+      </>
     )
   if (needsAddress(setup) && !reachable(extension) && !postOnly)
     return <NoAddress extension={extension} way={way} post={() => setPostOnly(true)} reload={reload} />
@@ -321,140 +369,123 @@ export function Connect({
   )
 
   return (
-    <Frame
-      // For a space that only posts, nothing comes after this.
-      way={postOnly ? { ...way, stages: [] } : way}
-      title={`Connect ${title}`}
-      said={said}
-      lead={
-        <>
-          {postOnly
-            ? `Agents and workflows of this space can then post to ${title}.`
-            : `${COUNTS[parts.length] ?? `${parts.length} things`} to do in ${title}, in one visit. Polvo sees when each one is done.`}
-          <span className="setup-phone">Easier on a computer: you can go on there, Polvo keeps your place.</span>
-        </>
-      }
-    >
-      {!network && (
-        <Notice
-          action={
-            <Button variant="quiet" onClick={() => void turnNetworkOn()}>
-              Turn it on
-            </Button>
-          }
-        >
-          <b>The network of this space is off.</b> Without it, agents cannot reach {title}. Turning it on lets every
-          agent of this space reach the internet.
-          {networkError && <span role="alert"> {networkError}</span>}
-        </Notice>
-      )}
-      <ol className="setup-parts">
-        {parts.map((part, at) => {
-          const target = part.link && linkTarget(part.link, address)
-          const content = part.link && linkContent(part.link, address)
-          const key = part.fields[0]
-          return (
-            <Part
-              key={part.title}
-              n={at + 1}
-              state={states[at]}
-              title={part.title}
-              aside={
-                states[at] === 'done' &&
-                key && (
-                  <Button variant="link" onClick={() => give(key)}>
-                    {part.fields.length > 1 ? 'Change it' : `${given(extension, key) ? 'Replace' : 'Give'} the ${labelOf(key)}`}
-                  </Button>
-                )
-              }
-            >
-              <p>
-                <Words text={part.text} />
-              </p>
-              {part.link && target && (
-                <div className="setup-link">
-                  <a className="primary" href={target.href} target="_blank" rel="noopener noreferrer">
-                    {part.link.label}
-                    <ArrowSquareOutIcon aria-hidden />
-                  </a>
-                  <small>Opens {target.host} in a new tab.</small>
-                </div>
-              )}
-              {part.fields.map(field)}
-              {saveError && unsent.length > 0 && failedAt === at && (
-                <Failed retry={() => void unsent.reduce<Promise<unknown>>((before, one) => before.then(() => save(one, typed(one))), Promise.resolve())}>
-                  <b>Polvo did not save the {unsent.map(labelOf).join(' and the ')}.</b> {saveError}
-                </Failed>
-              )}
-              {part.help && !part.address_check && (
-                <Fold title={part.help.title ?? 'It does not work'}>
-                  <Words text={part.help.text} />
-                  {content && <Copy text={content} label="Copy the text" />}
-                </Fold>
-              )}
-              {redo && part.fields.includes(redo) && !missingOf(extension, [part]).length && (
-                <div>
-                  <Button variant="link" onClick={() => setRedo(undefined)}>
-                    {given(extension, redo) ? 'Keep the saved one' : 'Leave it empty'}
-                  </Button>
-                </div>
-              )}
-              {part.address_check && !missingOf(extension, [part]).length && !redo && waiting(part)}
-            </Part>
-          )
-        })}
-      </ol>
-      {!!secret && !secret.set && needsAddress(setup) && !connected && reachable(extension) && (
-        <p className="setup-other">
-          <Button
-            variant="link"
-            onClick={() => {
-              setPostOnly(!postOnly)
-              setRedo(undefined)
-            }}
-          >
-            {postOnly ? `Agents should also answer messages from ${title}` : `Agents should only post to ${title}, and answer nobody`}
-          </Button>
-        </p>
-      )}
-      {extension.state === 'in_setup' && begun(extension) && (
-        <p className="setup-other">
-          <Button variant="link" onClick={() => setStartingOver(true)}>
-            Start over
-          </Button>
-        </p>
-      )}
-      <Bar
-        close={way.close}
-        error={failure}
-        hint={
-          missing.length ? undefined : !network ? 'Turn the network on first.' : unchecked ? `${title} has not checked the address yet.` : undefined
+    <>
+      <Frame
+        // For a space that only posts, nothing comes after this.
+        way={postOnly ? { ...way, stages: [] } : way}
+        title={`Connect ${title}`}
+        said={said}
+        lead={
+          <>
+            {postOnly
+              ? `Agents and workflows of this space can then post to ${title}.`
+              : `${COUNTS[parts.length] ?? `${parts.length} things`} to do in ${title}, in one visit. Polvo sees when each one is done.`}
+            <span className="setup-phone">Easier on a computer: you can go on there, Polvo keeps your place.</span>
+          </>
         }
       >
-        <Button variant="primary" disabled={busy || !!saving || !!missing.length || !network} onClick={() => void go(last)}>
-          {last ? 'Done' : 'Continue'}
-        </Button>
-      </Bar>
-      {startingOver && (
-        <ConfirmRemoval
-          title={`Start over with ${title}?`}
-          action="Start over"
-          remove={async () => {
-            const sent = alone(spaceId, id, () => disconnectExtension(spaceId, id))
-            if (!sent) throw new Error('Polvo is still saving. Try again in a moment.')
-            await sent
-            dropDraft(spaceId, id)
-            setDraft(draftOf(spaceId, id))
-            setPostOnly(false)
-            setRedo(undefined)
-            await reload()
-          }}
-          close={() => setStartingOver(false)}
+        {!network && (
+          <Notice
+            action={
+              <Button variant="quiet" onClick={() => void turnNetworkOn()}>
+                Turn it on
+              </Button>
+            }
+          >
+            <b>The network of this space is off.</b> Without it, agents cannot reach {title}. Turning it on lets every
+            agent of this space reach the internet.
+            {networkError && <span role="alert"> {networkError}</span>}
+          </Notice>
+        )}
+        <ol className="setup-parts">
+          {parts.map((part, at) => {
+            const target = part.link && linkTarget(part.link, address)
+            const content = part.link && linkContent(part.link, address)
+            const key = part.fields[0]
+            return (
+              <Part
+                key={part.title}
+                n={at + 1}
+                state={states[at]}
+                title={part.title}
+                aside={
+                  states[at] === 'done' &&
+                  key && (
+                    <Button variant="link" onClick={() => give(key)}>
+                      {part.fields.length > 1 ? 'Change it' : `${given(extension, key) ? 'Replace' : 'Give'} the ${labelOf(key)}`}
+                    </Button>
+                  )
+                }
+              >
+                <p>
+                  <Words text={part.text} />
+                </p>
+                {part.link && target && (
+                  <div className="setup-link">
+                    <a className="primary" href={target.href} target="_blank" rel="noopener noreferrer">
+                      {part.link.label}
+                      <ArrowSquareOutIcon aria-hidden />
+                    </a>
+                    <small>Opens {target.host} in a new tab.</small>
+                  </div>
+                )}
+                {part.fields.map(field)}
+                {saveError && unsent.length > 0 && failedAt === at && (
+                  <Failed retry={() => void unsent.reduce<Promise<unknown>>((before, one) => before.then(() => save(one, typed(one))), Promise.resolve())}>
+                    <b>Polvo did not save the {unsent.map(labelOf).join(' and the ')}.</b> {saveError}
+                  </Failed>
+                )}
+                {part.help && !part.address_check && (
+                  <Fold title={part.help.title ?? 'It does not work'}>
+                    <Words text={part.help.text} />
+                    {content && <Copy text={content} label="Copy the text" />}
+                  </Fold>
+                )}
+                {redo && part.fields.includes(redo) && !missingOf(extension, [part]).length && (
+                  <div>
+                    <Button variant="link" onClick={() => setRedo(undefined)}>
+                      {given(extension, redo) ? 'Keep the saved one' : 'Leave it empty'}
+                    </Button>
+                  </div>
+                )}
+                {part.address_check && !missingOf(extension, [part]).length && !redo && waiting(part)}
+              </Part>
+            )
+          })}
+        </ol>
+        {!!secret && !secret.set && needsAddress(setup) && !connected && reachable(extension) && (
+          <p className="setup-other">
+            <Button
+              variant="link"
+              onClick={() => {
+                setPostOnly(!postOnly)
+                setRedo(undefined)
+              }}
+            >
+              {postOnly ? `Agents should also answer messages from ${title}` : `Agents should only post to ${title}, and answer nobody`}
+            </Button>
+          </p>
+        )}
+        {extension.state === 'in_setup' && begun(extension) && (
+          <p className="setup-other">
+            <Button variant="link" onClick={() => setStartingOver(true)}>
+              Start over
+            </Button>
+          </p>
+        )}
+        <Bar
+          close={way.close}
+          error={failure}
+          hint={
+            missing.length ? undefined : !network ? 'Turn the network on first.' : unchecked ? `${title} has not checked the address yet.` : undefined
+          }
         >
-          This deletes what you gave Polvo for {title}, and its address. What you made in {title} stays there, but works
-          only with the new address.
-        </ConfirmRemoval>
-      )}
-    </Frame>
+          <Button variant="primary" disabled={busy || !!saving || !!missing.length || !network} onClick={() => void go(last)}>
+            {last ? 'Done' : 'Continue'}
+          </Button>
+        </Bar>
+      </Frame>
+      {question}
+    </>
   )
 }
