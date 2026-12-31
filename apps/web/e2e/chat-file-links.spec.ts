@@ -374,3 +374,102 @@ test('a card shows a thumbnail or the first lines, and loads them only when it i
     await polvo.stop()
   }
 })
+
+test('a picture opens beside the chat, fitted to the pane and never larger than its own size', async ({ page }) => {
+  const polvo = await startPolvo(4333, 40)
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await signIn(page, polvo)
+    const space = join(polvo.dataDir, 'space')
+    const created = await page.request.post(`${polvo.url}/api/v1/spaces`, {
+      headers: { Origin: polvo.url },
+      data: { root_path: space, name: 'Pictures' },
+    })
+    expect(created.ok()).toBe(true)
+    const folder = join(space, 'agents/polvo/deliverables')
+    mkdirSync(folder, { recursive: true })
+    const draw = async (width: number, height: number) =>
+      Buffer.from(
+        await page.evaluate(
+          ([width, height]) => {
+            const canvas = document.createElement('canvas')
+            canvas.width = width
+            canvas.height = height
+            const paint = canvas.getContext('2d')!
+            paint.fillStyle = '#f2994a'
+            paint.fillRect(0, 0, width, height)
+            paint.fillStyle = '#2f80ed'
+            paint.fillRect(0, height * 0.6, width, height * 0.4)
+            return canvas.toDataURL('image/png').split(',')[1]
+          },
+          [width, height],
+        ),
+        'base64',
+      )
+    // Bytes after the end of a PNG are ignored: two pictures can have one size in bytes.
+    const padded = (png: Buffer) => Buffer.concat([png, Buffer.alloc(20_000 - png.length)])
+    writeFileSync(join(folder, 'small.png'), padded(await draw(120, 80)))
+    writeFileSync(join(folder, 'wide.png'), await draw(3000, 1000))
+    writeFileSync(join(folder, 'huge.png'), Buffer.concat([await draw(320, 200), Buffer.alloc(2_000_000)]))
+    writeFileSync(join(folder, 'broken.png'), 'not a picture')
+    await page.reload()
+
+    const chat = page.getByRole('region', { name: 'Chat with Polvo' })
+    const names = ['small.png', 'wide.png', 'huge.png', 'broken.png', 'gone.png']
+    await chat
+      .getByRole('textbox', { name: 'Message Polvo' })
+      .fill(`Here.\n\n${names.map((name) => `- [${name}](deliverables/${name})`).join('\n')}\n\nDone.`)
+    await chat.getByRole('button', { name: 'Send message' }).click()
+    const card = (name: string) =>
+      chat.locator(`.pv-content-chat-markdown .pv-file-card[data-path$="/deliverables/${name}"]`)
+    const pane = (name: string) => page.getByRole('region', { name, exact: true })
+    const picture = (name: string) => pane(name).getByRole('img', { name, exact: true })
+    const size = async (name: string) => (await picture(name).boundingBox())!
+
+    await card('small.png').focus()
+    await page.keyboard.press('Enter')
+    await expect(picture('small.png')).toBeVisible()
+    expect(await size('small.png')).toMatchObject({ width: 120, height: 80 })
+
+    // Written again with the same number of bytes, while it is open.
+    writeFileSync(join(folder, 'small.png'), padded(await draw(90, 60)))
+    await expect(picture('small.png')).toHaveJSProperty('naturalWidth', 90)
+    expect(await size('small.png')).toMatchObject({ width: 90, height: 60 })
+    await shots(page, 'picture-small')
+
+    // Damaged, then whole again.
+    writeFileSync(join(folder, 'small.png'), 'half a picture')
+    await expect(pane('small.png')).toContainText("This picture can't be shown")
+    writeFileSync(join(folder, 'small.png'), padded(await draw(120, 80)))
+    await expect(picture('small.png')).toHaveJSProperty('naturalWidth', 120)
+
+    await card('wide.png').click()
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(picture('wide.png')).toBeVisible()
+      await expect
+        .poll(async () => {
+          const [shown, around] = [await size('wide.png'), (await pane('wide.png').boundingBox())!]
+          return shown.x >= around.x && shown.x + shown.width <= around.x + around.width && shown.width > 200
+        })
+        .toBe(true)
+      expect(await picture('wide.png').evaluate((image) => getComputedStyle(image).objectFit)).toBe('contain')
+      await shots(page, `picture-wide-${width}`)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    // Over the limit of the thumbnail, it opens like any other.
+    await card('huge.png').click()
+    await expect(picture('huge.png')).toHaveJSProperty('naturalWidth', 320)
+
+    await card('broken.png').click()
+    await expect(pane('broken.png')).toContainText("This picture can't be shown")
+    await expect(pane('broken.png').locator('img')).toHaveCount(0)
+    await shots(page, 'picture-broken')
+
+    await card('gone.png').click()
+    await expect(page.locator('.pv-content-empty', { hasText: 'deliverables/gone.png' })).toContainText('File not found')
+  } finally {
+    await polvo.stop()
+  }
+})

@@ -1,0 +1,21 @@
+.pv-picture-view {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: 16px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.pv-picture-view > * {
+  grid-area: 1 / 1;
+}
+.pv-picture-view > img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.pv-picture-view > img[data-loading] {
+  opacity: 0;
+}

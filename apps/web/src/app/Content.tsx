@@ -5,6 +5,8 @@ import '../domains/chat/chatMarkdown.css'
 import { AgentChat } from '../domains/chat/AgentChat'
 import { FileView } from '../domains/files/FileView'
 import { useStillComing } from '../domains/chat/useStillComing'
+import { isPicture } from '../domains/chat/FileChips'
+import { PictureView } from '../domains/files/PictureView'
 
 export type ContentProps = {
   item: Item
@@ -40,6 +42,9 @@ export function Content(props: ContentProps) {
   const { item, agents, docs } = props
   if (item.kind === 'file') {
     const doc = docs.find(({ path }) => path === item.id)
+    // The server sends the pictures of agents' folders only.
+    if (doc && doc.path.startsWith('agents/') && isPicture(doc.path))
+      return <PictureView key={item.id} doc={doc} loadFile={props.loadFile} />
     if (doc) return <FileView {...props} key={`${item.id}:${props.paneKey}`} doc={doc} />
     // An agent's own folder gets its files when the turn ends. Any other file shows as soon as it is written.
     const owner = /^agents\/([^/]+)\//.exec(item.id)?.[1]

@@ -61,7 +61,7 @@ pub async fn read_file_handler(
     .await
 }
 
-/// A picture in an agent's folder, for the card of a file that the agent made. `path` starts at `agents/`.
+/// A picture in an agent's folder, for the card of a file that the agent made and the pane it opens in. `path` starts at `agents/`.
 pub(super) async fn read_agent_picture_handler(
     space: Space,
     Path((_, path)): Path<(SpaceId, String)>,
