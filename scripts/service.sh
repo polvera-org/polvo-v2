@@ -239,7 +239,8 @@ EOF
   # systemd, so the arm comes back also when this script ends in the middle of it. Without the reload
   # it would come back with its old unit.
   { systemctl --user daemon-reload && systemctl --user try-restart "$POLVO_ARM_SYSTEMD_UNIT"; } \
-    >/dev/null 2>&1 || true
+    >/dev/null 2>&1 ||
+    echo "If the arm was running, it may still be the old version. Restart it with: systemctl --user daemon-reload && systemctl --user restart ${POLVO_ARM_SYSTEMD_UNIT%.service}"
   enable_linux_user_service "$POLVO_ARM_SYSTEMD_UNIT" "The arm"
 }
 
