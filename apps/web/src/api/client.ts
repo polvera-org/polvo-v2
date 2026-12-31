@@ -98,6 +98,25 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
   return data as T
 }
 
+/** Longer than the 20 seconds that the server waits for an arm: its own answer says more. */
+const REMOVAL_LIMIT_MS = 30_000
+
+/** Removes what is at `path`. The question that asked stays open until this ends, so it always ends. */
+export async function requestRemoval<T>(path: string): Promise<T> {
+  const limit = AbortSignal.timeout(REMOVAL_LIMIT_MS)
+  try {
+    const answer = await requestJson<T>(path, { method: 'DELETE', signal: limit })
+    // An answer can also stop halfway.
+    limit.throwIfAborted()
+    return answer
+  } catch (err) {
+    if (!limit.aborted) throw err
+    throw new Error(
+      'No answer came in time, so Polvo does not know whether it was removed. Close this and look if it is still there.',
+    )
+  }
+}
+
 export async function probeBackend(signal?: AbortSignal): Promise<BackendProbeResult> {
   try {
     const response = await fetch('/api/v1/health', {
@@ -578,9 +597,7 @@ export async function setUpExtension(
 }
 
 export async function disconnectExtension(spaceId: string, id: string): Promise<void> {
-  await requestJson(`/api/v1/spaces/${encodeURIComponent(spaceId)}/extensions/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-  })
+  await requestRemoval(`/api/v1/spaces/${encodeURIComponent(spaceId)}/extensions/${encodeURIComponent(id)}`)
 }
 
 export async function getSpaceGitAuth(spaceId: string): Promise<SpaceGitAuthInfo> {

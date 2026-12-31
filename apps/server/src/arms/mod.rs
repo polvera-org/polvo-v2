@@ -30,7 +30,7 @@ pub use join::{run_arm, run_arm_as};
 pub(crate) use relay::MAX_CHUNK;
 pub use ssh_folder::SSH_PORT;
 pub use streams::{ArmStream, StreamId};
-pub use workbenches::{Opened, WorkbenchId};
+pub use workbenches::{Opened, Removal, WorkbenchId};
 
 /// The version of this Polvo, as a hub and as an arm.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

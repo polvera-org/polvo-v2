@@ -17,7 +17,7 @@ use tokio::time::timeout;
 use super::TurnRequest;
 use super::crab::{CrabRuntimeServices, cancelled, home_of};
 use super::tools::{ScopedToolOutcome, Tool, ToolCall, err_out, is_outside_chat, ok_out};
-use crate::arms::{ConnectedArms, Opened, SSH_PORT, WorkbenchId};
+use crate::arms::{ConnectedArms, Opened, Removal, SSH_PORT, WorkbenchId};
 use crate::sandbox::AnsweredPort;
 use crate::spaces::schema::load_and_validate_space;
 use crate::types::ArmId;
@@ -96,8 +96,8 @@ pub(super) fn remove_workbench() -> Tool {
                 WORK_LIMIT,
                 turn.arms.remove_workbench(id, None, turn.home.clone()),
             ) {
-                Ok(true) => ok_out(json!({ "ok": true, "removed": true })),
-                Ok(false) => ok_out(json!({
+                Ok(Removal::Removed) => ok_out(json!({ "ok": true, "removed": true })),
+                Ok(Removal::Gone | Removal::Replaced) => ok_out(json!({
                     "ok": true,
                     "removed": false,
                     "message": "The space has no workbench of this name on that arm.",

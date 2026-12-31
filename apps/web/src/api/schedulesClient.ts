@@ -1,4 +1,4 @@
-import { requestJson } from './client'
+import { requestJson, requestRemoval } from './client'
 
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
 export type Day = (typeof DAYS)[number]
@@ -36,4 +36,5 @@ export const addSchedule = (spaceId: string, time: ScheduleTime) => request(url(
 export const changeSchedule = (spaceId: string, id: number, time: ScheduleTime) =>
   request(`${url(spaceId)}/${id}`, 'PUT', time)
 /** Also turns off the workflows that are on for its event. */
-export const removeSchedule = (spaceId: string, id: number) => request(`${url(spaceId)}/${id}`, 'DELETE')
+export const removeSchedule = async (spaceId: string, id: number) =>
+  (await requestRemoval<{ schedules: Schedule[] }>(`${url(spaceId)}/${id}`)).schedules

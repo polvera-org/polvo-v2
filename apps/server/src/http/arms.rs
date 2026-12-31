@@ -9,7 +9,7 @@ use chrono::{Duration, SecondsFormat, Utc};
 use tokio::time::timeout;
 
 use crate::arms::{
-    CODE_MINUTES, CodeRefusal, Goodbye, MAX_CHUNK, NEEDS_UPDATE, STREAM_HEADER, VERSION,
+    CODE_MINUTES, CodeRefusal, Goodbye, MAX_CHUNK, NEEDS_UPDATE, Removal, STREAM_HEADER, VERSION,
     VERSION_HEADER, WORKBENCHES_HEADER, WorkbenchId,
 };
 use crate::auth::{AuthService, generate_token, sha256_hex};
@@ -73,8 +73,7 @@ pub(super) async fn list_workbenches_handler(
     }))
 }
 
-/// Also well when it is gone: the arm may have restarted since the page loaded, and the name may be
-/// another workbench's.
+/// Also well when it is gone: the arm may have restarted since the page loaded.
 pub(super) async fn remove_workbench_handler(
     State(state): State<AppState>,
     Path((arm, space, name, id)): Path<(ArmId, SpaceId, WorkbenchName, SandboxId)>,
@@ -84,7 +83,7 @@ pub(super) async fn remove_workbench_handler(
     let home = home_of(&state.data_dir, &space);
     let workbench = WorkbenchId { arm, space, name };
     let removing = state.arms.remove_workbench(workbench, Some(id), home);
-    timeout(ARM_WAIT, removing)
+    let removal = timeout(ARM_WAIT, removing)
         .await
         .map_err(|_| {
             arm_failed(
@@ -92,6 +91,12 @@ pub(super) async fn remove_workbench_handler(
             )
         })?
         .map_err(|why| arm_failed(format!("Removing the workbench failed: {why:#}.")))?;
+    if removal == Removal::Replaced {
+        return Err(ApiError::conflict(
+            "workbench_replaced",
+            "This workbench was gone already, and a new one has its name.",
+        ));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
