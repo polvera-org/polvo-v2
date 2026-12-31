@@ -613,10 +613,10 @@ async fn a_command_waits_for_the_end_of_the_turn() {
     fx.say("q1", "First").await;
     fx.say("q2", "/compact").await;
     tell.send(Step::Work).unwrap();
+    assert!(!fx.offers_after_a_tool(&fx.thread_id).await);
     tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
     wait_until(SOON, || agent.got().len() == 2).await;
     assert_eq!(agent.got(), ["First", "/compact"]);
-    assert!(agent.offered().is_empty());
 }
 
 #[tokio::test]
@@ -857,11 +857,11 @@ async fn a_turn_that_the_owner_did_not_start_does_not_send_a_queue_that_waits_fo
         let (fx, agent, tell) = a_paused_queue().await;
         start_for_another(&fx, role, source);
         tell.send(Step::Work).unwrap();
+        assert!(!fx.offers_after_a_tool(&fx.thread_id).await);
         tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
         wait_until(SOON, || fx.last_outcome() == Some(RunOutcome::Succeeded)).await;
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(agent.got().len(), 2);
-        assert!(agent.offered().is_empty());
         assert_eq!(fx.queued().await, ["Paused"]);
         // Nor does a start of the server.
         message_queue::deliver(&restarted(&fx), &fx.space_id);
