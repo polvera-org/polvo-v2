@@ -101,7 +101,8 @@ pub(super) struct SelfUpdate {
     program: PathBuf,
     version: String,
     trial_file: PathBuf,
-    has_service: bool,
+    /// Without it nothing starts the new version, so the arm offers no update and takes none.
+    pub has_service: bool,
     on_trial: AtomicBool,
     /// Of this version, while it is on trial.
     starts: u32,
@@ -217,14 +218,6 @@ impl SelfUpdate {
                 "The hub asked for Polvo {wanted}, which is not newer than Polvo {} on this \
                  computer.",
                 self.version
-            )
-            .into());
-        }
-        if !self.has_service {
-            return Err(anyhow!(
-                "This arm cannot update itself: it was not started by its service, or an older \
-                 Polvo installed the service. On that computer, run the installer with \
-                 POLVO_INSTALL_ARM_SERVICE=1 and start the arm again."
             )
             .into());
         }

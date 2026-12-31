@@ -183,8 +183,9 @@ impl Computer {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let hears = heard.clone();
         let answer = async move |headers: HeaderMap| {
-            let said = headers["x-polvo-update"].to_str().unwrap().to_string();
-            hears.lock().unwrap().push(said);
+            let said = headers.get("x-polvo-update");
+            let said = said.map_or("nothing", |said| said.to_str().unwrap());
+            hears.lock().unwrap().push(said.to_string());
             let failed = hears
                 .lock()
                 .unwrap()
@@ -215,22 +216,27 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     https://*) url="$1" ;;
     -o) shift; dest="$1" ;;
+    -w) shift; [ "$1" = '%{{http_code}}' ] && prints=1 ;;
   esac
   shift
 done
 cd '{}' || exit 1
 echo "$url" >> asked
+answered() {{ [ -z "$prints" ] || printf %s "$1"; }}
 if [ -e fails ]; then
   echo half > "$dest"
   cat fails >&2
+  answered "$(cat status)"
   exit "$(cat code)"
 fi
 file="releases/$(basename "$(dirname "$url")").tar.gz"
 if [ ! -e "$file" ]; then
   echo "curl: (22) The requested URL returned error: 404" >&2
+  answered 404
   exit 22
 fi
 cp "$file" "$dest"
+answered 200
 "#,
             computer.folder.path().display()
         );
@@ -446,29 +452,96 @@ async fn a_name_that_is_no_release_goes_nowhere() {
 }
 
 #[tokio::test]
-async fn an_arm_without_its_service_says_that_it_cannot() {
+async fn an_arm_without_its_service_offers_no_update_and_takes_none() {
     let computer = Computer::with_hub_that_names(NEW).await;
     computer.publish(NEW, &version(NEW, ""));
     let mut command = computer.command();
-    let _arm = command.env_remove("POLVO_ARM_SERVICE").spawn().unwrap();
-    let why = computer.says("failed ").await;
-    assert!(why.contains("cannot update itself"), "{why}");
+    let mut arm = command.env_remove("POLVO_ARM_SERVICE").spawn().unwrap();
+    // The hub then shows no button. This one names a version all the same.
+    computer.says("nothing").await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(arm.try_wait().unwrap().is_none(), "the arm stopped");
+    assert_eq!(*computer.heard.lock().unwrap(), ["nothing"]);
     assert_eq!(computer.asked_for(), "");
     computer.is_as_before();
 }
 
+/// The real installer with a stand-in for systemd, where a service that runs already goes on with
+/// its program when it is only enabled, as under the real one.
+#[test]
+fn the_installer_starts_the_arm_again_on_linux_and_leaves_polvo_alone() {
+    let home = TempDir::new().unwrap();
+    let path = |name: &str| home.path().join(name);
+    fs::create_dir(path("tools")).unwrap();
+    script(&path("tools/uname"), "#!/bin/sh\necho Linux\n");
+    let systemctl = r#"#!/bin/sh
+cd "$HOME" || exit 1
+for unit in "$@"; do :; done
+case "$*" in
+  *" stop "*) rm -f "$unit" ;;
+  *" restart "*) echo new > "$unit" ;;
+  *" --now "*) [ -e "$unit" ] || echo new > "$unit" ;;
+esac
+"#;
+    script(&path("tools/systemctl"), systemctl);
+    let install = || {
+        let tools = path("tools").display().to_string();
+        let ended = std::process::Command::new("bash")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.sh"))
+            .env("HOME", home.path())
+            .env("PREFIX", path("local"))
+            .env(
+                "PATH",
+                format!("{tools}:{}", std::env::var("PATH").unwrap()),
+            )
+            .env("POLVO_BIN", env!("CARGO_BIN_EXE_polvo"))
+            .env("POLVO_INSTALL_ARM_SERVICE", "1")
+            .env_remove("POLVO_INSTALL_SERVICE")
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("XDG_DATA_HOME")
+            .output()
+            .unwrap();
+        assert!(ended.status.success(), "{ended:?}");
+        fs::read_to_string(path("polvo-arm.service")).unwrap()
+    };
+    assert_eq!(install(), "new\n", "the first time");
+    for unit in ["polvo-arm.service", "polvo.service"] {
+        fs::write(path(unit), "old\n").unwrap();
+    }
+    assert_eq!(install(), "new\n");
+    let polvo = fs::read_to_string(path("polvo.service")).unwrap();
+    assert_eq!(polvo, "old\n");
+}
+
 #[tokio::test]
-async fn a_download_that_breaks_and_a_full_disk_change_nothing() {
-    for (code, said) in [
+async fn a_download_that_fails_changes_nothing_and_says_why() {
+    for (code, status, said) in [
+        // Only a 404 is a package that is not there yet.
+        (
+            "22",
+            "403",
+            "curl: (22) The requested URL returned error: 403",
+        ),
+        (
+            "22",
+            "503",
+            "curl: (22) The requested URL returned error: 503",
+        ),
         (
             "18",
+            "200",
             "curl: (18) transfer closed with 900 bytes remaining to read",
         ),
-        ("23", "curl: (23) Failure writing output to destination"),
+        (
+            "23",
+            "200",
+            "curl: (23) Failure writing output to destination",
+        ),
     ] {
         let computer = Computer::with_hub_that_names(NEW).await;
         fs::write(computer.path("fails"), said).unwrap();
         fs::write(computer.path("code"), code).unwrap();
+        fs::write(computer.path("status"), status).unwrap();
         let why = computer.fails().await;
         assert!(why.contains(said), "{why}");
         computer.is_as_before();

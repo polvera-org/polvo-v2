@@ -69,11 +69,10 @@ pub(super) async fn stay_connected(
     let mut step = update.first_step();
     loop {
         let said = step_as_said(&step);
-        let named = [
-            (VERSION_HEADER, version),
-            (WORKBENCHES_HEADER, workbenches),
-            (UPDATE_HEADER, &said),
-        ];
+        let mut named = vec![(VERSION_HEADER, version), (WORKBENCHES_HEADER, workbenches)];
+        if update.has_service {
+            named.push((UPDATE_HEADER, &said));
+        }
         let ended = match dial
             .open("/api/v1/arms/connect", &named, MAX_MESSAGE_BYTES)
             .await
@@ -107,7 +106,7 @@ pub(super) async fn stay_connected(
                     said_outdated = why;
                 }
                 said_unreachable = false;
-                match (wanted, step.state) {
+                match (wanted.filter(|_| update.has_service), step.state) {
                     (Some(_), Ready) => {
                         println!("The owner asked on the hub for an update of this arm.");
                         step = Installing.into();

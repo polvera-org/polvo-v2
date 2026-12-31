@@ -235,6 +235,8 @@ RestartPreventExitStatus=78
 WantedBy=default.target
 EOF
 
+  # `enable --now` leaves an arm that runs already on its old program.
+  systemctl --user stop "$POLVO_ARM_SYSTEMD_UNIT" >/dev/null 2>&1 || true
   enable_linux_user_service "$POLVO_ARM_SYSTEMD_UNIT" "The arm"
 }
 

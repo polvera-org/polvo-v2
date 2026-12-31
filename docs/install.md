@@ -107,7 +107,7 @@ A hub is the Polvo that holds your spaces, your chats and the database, and runs
 
 An arm is the same `polvo` binary. It has no spaces, no login and no database of its own, and needs no model account. Without Docker and Sandcrab it does everything but run sandboxes. One computer can be an arm of one hub. It can also run a Polvo of its own beside the arm: the two have names and data folders of their own.
 
-An arm runs on a Mac with Apple Silicon or on Linux x86_64; there is no Polvo for Linux aarch64. On Linux x86_64 the installer sets an arm up as on a Mac: it installs the binary, writes `polvo-arm.service` and turns it on. The tests run `polvo arm` on Linux, but not its service, which has never run under a real systemd: the Linux column below is what the installer writes, [not yet tried](#not-yet-tried).
+An arm runs on a Mac with Apple Silicon or on Linux x86_64; there is no Polvo for Linux aarch64. On Linux x86_64 the installer sets an arm up as on a Mac: it installs the binary, writes `polvo-arm.service` and turns it on. The service ran under a real systemd only on [a computer of GitHub](#what-was-tried), and not yet [from a login](#not-yet-tried).
 
 ### What the hub needs
 
@@ -297,7 +297,7 @@ The hub takes only an arm of its own version. After you update the hub, Settings
 - When something fails, such as the download or a full disk, the old version goes on and the row says why. Choose **Update** again to try again.
 - When the hub does not answer the new version for five minutes, or the new version ends three times before that, the arm goes back to the old one and says so in its row. It stays there until you choose **Update** again.
 
-**An arm with Polvo 0.2.7 or older cannot do this, and has no Update button.** Update it one last time by hand, with the command of step 5 of [Join](#join), then stop the arm's service and start it again. The plain [curl command](#install-with-curl) is not enough: it keeps the old service file, and **Update** then says that the arm was not started by its service. An arm that you start by hand, without the service, is also updated by hand.
+**An arm with Polvo 0.2.7 or older cannot do this, and has no Update button.** Update it one last time by hand, with the command of step 5 of [Join](#join). It also starts the arm again, so the workbenches that are open on it end. The plain [curl command](#install-with-curl) is not enough: it keeps the old service file and the old program goes on running, and the arm has no **Update** button the next time either. An arm that you start by hand, without the service, never has the button: update it by hand, then stop it and start it again.
 
 This does not update Sandcrab or the image of the sandboxes. An arm set up before Sandcrab 0.5.5 must [build the image again](#when-the-row-is-ready-and-a-workbench-does-not-open), and so must the hub for [its own image](#run-on-a-vps), or agents have no `rsync` to send files with.
 
