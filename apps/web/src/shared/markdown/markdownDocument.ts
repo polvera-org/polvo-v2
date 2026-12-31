@@ -75,6 +75,9 @@ export function saveMarkdown(doc: EditorNode, { blocks, gaps }: OpenedMarkdown, 
     if (!next.text) continue
     if (!last) text = blocks.length ? gaps[0] : ''
     else {
+      const end = fenceEnd(last.text)
+      text += end
+      last.text += end
       const neighbours = block !== null && last.block === block - 1
       const gap = neighbours ? gaps[block] : '\n\n'
       if ((neighbours && last.clean && clean) || apart(last, gap, next)) text += gap
@@ -111,6 +114,15 @@ function written(node: EditorNode, original?: { node: EditorNode; text: string }
   }
   if (text === undefined) texts.set(node, (text = writeBlock(node.toJSON(), original)))
   return text
+}
+
+/** What closes a code fence that was never closed, and would take in all that comes to stand below it. */
+function fenceEnd(block: string): string {
+  const fence = /^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,})/m.exec(block.split('\n', 1)[0])?.[1]
+  if (!fence) return ''
+  const closes = new RegExp(`^ {0,3}${fence}${fence[0]}*[ \\t]*$`)
+  if (block.split('\n').slice(1).some((line) => closes.test(line))) return ''
+  return block.endsWith('\n') ? fence : `\n${fence}`
 }
 
 /** Whether two blocks are still two, and the same, when `gap` stands between them. */

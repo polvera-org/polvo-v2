@@ -333,3 +333,18 @@ describe('a list item that starts with a code block', () => {
     opensAgain(edited)
   })
 })
+
+describe('a code fence that was never closed', () => {
+  it.each([
+    ['top\n\n```\ncode\n', '```\ncode\n```\n\ntop'],
+    ['top\n\n```\ncode', '```\ncode\n```\n\ntop'],
+    ['top\n\n~~~~js\ncode\n\n', '~~~~js\ncode\n\n~~~~\n\ntop'],
+  ])('is closed when text comes to stand below it: %j', (text, saved) => {
+    const edited = edit(text)
+    edited.do((tr) => moveBlock(tr, edited.at(1), 0))
+    expect(edited.save()).toBe(saved)
+    expect(edit(edited.save()).editor.state.doc.childCount).toBe(2)
+    undo(edited.editor.state, edited.editor.view.dispatch)
+    expect(edited.save()).toBe(text)
+  })
+})
