@@ -1,31 +1,38 @@
 import { useState } from 'react'
 import { FolderIcon, PlusIcon } from '@phosphor-icons/react'
-import { attachProject, removeProject, type ProjectBindingInfo } from '../../api'
-import { Actions, Sheet } from '../../shared/Preferences'
+import { attachProject, removeProject, updateAgent, type ProjectBindingInfo, type SpaceDetailResponse } from '../../api'
+import { Actions, AgentAccess, Faces, Sheet } from '../../shared/Preferences'
+import type { Agent } from '../../shared/model'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
 import { Field } from '../../ui/Field'
+import { mapAgentDetail, sortMainFirst } from '../agents/mapAgentDetail'
 import { FolderField } from '../files/FolderField'
 
-/** The projects of a space, and the one way to attach one: Add project. */
+/** The projects of a space with the agents that work in them, and the one way to attach one: Add project. */
 export function SpaceProjects({
-  spaceId,
-  projects,
+  space,
   onChanged,
 }: {
-  spaceId: string
-  projects: ProjectBindingInfo[]
+  space: SpaceDetailResponse
   onChanged: () => Promise<void>
 }) {
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  async function remove(id: string) {
+  const { projects } = space
+  const agents = sortMainFirst(space.agents.map(mapAgentDetail), space.main_agent_id)
+
+  // An agent that still lists it would be told in every turn that it is missing, and would get the
+  // next project with this alias unasked. The agents go first: if one fails, Remove can be pressed again.
+  async function remove(project: ProjectBindingInfo) {
     setBusy(true)
     setError(null)
     try {
-      await removeProject(spaceId, id)
+      for (const agent of space.agents.filter((a) => a.projects.includes(project.alias)))
+        await updateAgent(space.id, agent.id, { projects: agent.projects.filter((p) => p !== project.alias) })
+      await removeProject(space.id, project.id)
       await onChanged()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not remove the project')
@@ -43,29 +50,35 @@ export function SpaceProjects({
           Add project
         </Button>
       </div>
-      <p>Add a folder for your agents to work in. Removing a project leaves its folder and files in place.</p>
+      <p>
+        Add a folder for your agents to work in. Removing a project takes it from its agents, and leaves its folder and
+        files in place.
+      </p>
       {projects.map((p) => (
-        <div key={p.id} className="pref-row">
+        <div key={p.id} className="pref-row project-row">
           <FolderIcon size={20} />
           <span className="pref-copy">
             <strong>{p.alias}</strong>
             <small>{p.missing_hint ?? <code>{p.path}</code>}</small>
           </span>
-          <Button variant="quiet" disabled={busy} onClick={() => void remove(p.id)}>
+          <Faces agents={agents.filter((a) => a.projects?.includes(p.alias))} />
+          <Button variant="quiet" disabled={busy} onClick={() => void remove(p)}>
             Remove
           </Button>
         </div>
       ))}
       {!projects.length && <div className="pref-empty">No projects yet</div>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="pv-error" role="alert">
+          {error}
+        </p>
+      )}
       {adding && (
         <AddProject
-          spaceId={spaceId}
+          space={space}
+          agents={agents}
           close={() => setAdding(false)}
-          added={async () => {
-            setAdding(false)
-            await onChanged()
-          }}
+          onChanged={onChanged}
         />
       )}
     </section>
@@ -73,18 +86,25 @@ export function SpaceProjects({
 }
 
 function AddProject({
-  spaceId,
+  space,
+  agents,
   close,
-  added,
+  onChanged,
 }: {
-  spaceId: string
+  space: SpaceDetailResponse
+  agents: Agent[]
   close: () => void
-  added: () => Promise<void>
+  onChanged: () => Promise<void>
 }) {
   const [path, setPath] = useState('')
   const [alias, setAlias] = useState('')
+  const [ids, setIds] = useState([space.main_agent_id])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  /** The name of the folder, unless the owner gives another. Agents list the project by it. */
+  const folder = path.trim().replace(/\/+$/, '').split('/').pop() ?? ''
+  const name = alias.trim() || folder
 
   async function add(e: React.FormEvent) {
     e.preventDefault()
@@ -92,8 +112,14 @@ function AddProject({
     setBusy(true)
     setError(null)
     try {
-      await attachProject(spaceId, path, alias.trim() || undefined)
-      await added()
+      const detail = await attachProject(space.id, path, name)
+      try {
+        for (const agent of detail.agents.filter((a) => ids.includes(a.id) && !a.projects.includes(name)))
+          await updateAgent(space.id, agent.id, { projects: [...agent.projects, name] })
+      } finally {
+        await onChanged()
+      }
+      close()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not attach project')
       setBusy(false)
@@ -109,11 +135,16 @@ function AddProject({
           <Input
             value={alias}
             onChange={(e) => setAlias(e.target.value)}
-            placeholder="app"
+            placeholder={folder || 'app'}
             aria-label="Project alias"
           />
         </Field>
-        {error && <p role="alert">{error}</p>}
+        <AgentAccess agents={agents} ids={ids} change={setIds} />
+        {error && (
+        <p className="pv-error" role="alert">
+          {error}
+        </p>
+      )}
         <Actions label={busy ? 'Adding…' : 'Add'} disabled={!path.trim() || busy} cancel={close} />
       </form>
     </Sheet>

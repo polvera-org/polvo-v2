@@ -144,6 +144,7 @@ export function AgentEditor({
         files={files}
         addSkill={addSkill}
         open={open}
+        choose={choose}
       />
       <DeleteAgent
         agent={agent}
@@ -184,8 +185,8 @@ function SpaceAccess({
         change={(id) => setAccess(access.includes(id) ? access.filter((x) => x !== id) : [...access, id])}
       />
       <p>
-        Identity and personality are shared. Chats, models, skills and credentials stay separate in each
-        space.
+        Identity and personality are shared. Chats, models, skills, projects and credentials stay
+        separate in each space.
       </p>
       {!access.includes(current) && (
         <p className="pref-warning">

@@ -4,6 +4,9 @@ import { Sheet, toggleId, type Resource } from './Preferences'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 
+const labels = { skill: 'Skills', project: 'Projects', credential: 'Credentials' }
+type Kind = keyof typeof labels
+
 export function Grants({
   kind,
   items,
@@ -13,10 +16,11 @@ export function Grants({
   inspect,
 }: {
   inspect?: (id: string) => void
-  kind: 'skill' | 'credential'
+  kind: Kind
   items: Resource[]
   ids: string[]
   change: (ids: string[]) => void
+  /** Makes one that the space does not have yet. Projects are attached in the settings of the space. */
   create: () => void
 }) {
   const [picking, pick] = useState(false),
@@ -24,7 +28,7 @@ export function Grants({
   const choices = items.filter((i) =>
     `${i.name} ${i.description}`.toLowerCase().includes(query.toLowerCase()),
   )
-  const label = kind === 'skill' ? 'Skills' : 'Credentials'
+  const label = labels[kind]
   return (
     <section className="stack pref-group">
       <div className="pref-heading">
@@ -69,6 +73,9 @@ export function Grants({
           </div>
         )
       })}
+      {kind === 'project' && (
+        <p>This agent can read and change everything in its projects. A change here counts from its next turn.</p>
+      )}
       {kind === 'credential' && (
         <p>
           This agent gets each assigned credential as an environment variable, and can use it without
@@ -82,6 +89,7 @@ export function Grants({
           query={query}
           search={search}
           choices={choices}
+          none={!items.length}
           ids={ids}
           change={change}
           create={create}
@@ -98,16 +106,19 @@ function GrantsPickerSheet({
   query,
   search,
   choices,
+  none,
   ids,
   change,
   create,
   close,
 }: {
-  kind: 'skill' | 'credential'
+  kind: Kind
   label: string
   query: string
   search: (q: string) => void
   choices: Resource[]
+  /** The space has none to choose from. */
+  none: boolean
   ids: string[]
   change: (ids: string[]) => void
   create: () => void
@@ -137,7 +148,9 @@ function GrantsPickerSheet({
               {ids.includes(r.id) && <CheckIcon />}
             </Button>
           ))}
-          {!choices.length && <p>No matching {label.toLowerCase()}.</p>}
+          {!choices.length && (
+            <p>{none ? `This space has no ${label.toLowerCase()} yet.` : `No matching ${label.toLowerCase()}.`}</p>
+          )}
         </div>
         <footer className="pref-actions">
           <Button
@@ -147,8 +160,14 @@ function GrantsPickerSheet({
               create()
             }}
           >
-            <PlusIcon />
-            Create {kind}
+            {kind === 'project' ? (
+              'Manage projects'
+            ) : (
+              <>
+                <PlusIcon />
+                Create {kind}
+              </>
+            )}
           </Button>
           <span className="spacer" />
           <Button variant="primary" onClick={close}>

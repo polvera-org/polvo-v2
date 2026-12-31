@@ -53,8 +53,8 @@ export function SpaceSettings({
       {backend.detail && (
         <SpaceNetwork spaceId={spaceId} network={backend.detail.network} onChanged={backend.refresh} />
       )}
-      {backend.gitSpace && (
-        <SpaceProjects spaceId={spaceId} projects={backend.projects} onChanged={backend.refresh} />
+      {backend.gitSpace && backend.detail?.id === spaceId && (
+        <SpaceProjects key={spaceId} space={backend.detail} onChanged={backend.refresh} />
       )}
       <SpaceWikiSearch />
       <h3>Version history</h3>

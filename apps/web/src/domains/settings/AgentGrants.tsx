@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import type { Agent, Doc, Open } from '../../shared/model'
 import { Grants } from '../../shared/Preferences'
+import { BackendContext } from '../backend/BackendProvider'
 import { ConnectedServiceEditor } from '../credentials/ConnectedServiceEditor'
 import { useCredentials } from '../credentials/useCredentials'
 import type { Skill } from '../skills/skill'
 import { SkillEditor } from '../skills/SkillEditor'
+import type { Section } from './Settings'
 
-/** The skills and service credentials that an agent may use. */
+/** The skills, projects and service credentials that an agent may use. */
 export function AgentGrants({
   agent,
   agents,
@@ -18,6 +20,7 @@ export function AgentGrants({
   files,
   addSkill,
   open,
+  choose,
 }: {
   agent: Agent
   agents: Agent[]
@@ -29,8 +32,10 @@ export function AgentGrants({
   files: Doc[]
   addSkill: (skill: Skill) => void
   open: Open
+  choose: (section: Section) => void
 }) {
   const [creating, create] = useState<'skill' | 'credential'>()
+  const { projects } = useContext(BackendContext)
   const { services, status, saveService } = useCredentials(spaceId)
   return (
     <>
@@ -41,6 +46,13 @@ export function AgentGrants({
         ids={draft.skills ?? []}
         change={(skills) => patch({ skills })}
         create={() => create('skill')}
+      />
+      <Grants
+        kind="project"
+        items={projects.map((p) => ({ id: p.alias, name: p.alias, description: p.missing_hint ?? p.path ?? '' }))}
+        ids={draft.projects ?? []}
+        change={(projects) => patch({ projects })}
+        create={() => choose('Space')}
       />
       <Grants
         kind="credential"

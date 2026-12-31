@@ -99,7 +99,7 @@ export function AgentAccess({
   return (
     <div className="stack">
       <strong>Assigned agents</strong>
-      <div className="agent-picks">
+      <div className="agent-picks" role="group" aria-label="Assigned agents">
         {agents.map((a) => (
           <Button
             key={a.id}
