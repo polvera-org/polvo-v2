@@ -16,7 +16,7 @@ A space is a folder and a Git repository. Polvo makes it, and you can read and e
 | `workflows/<name>.yaml` | Saved workflows. See [workflows](workflows/README.md). |
 | `projects/<id>.yaml` | The name of an attached project folder, without its path on your computer. |
 
-A project is a folder of yours, anywhere outside the space, that you attach. Agents work in it directly. In a space each project has its own alias, the name of its folder unless you give another.
+A project is a folder of yours, anywhere outside the space, that you attach. Agents work in it directly.
 
 Chats, usage, secrets and logins are not in the space. They are in the [data directory](install.md#data-locations).
 
