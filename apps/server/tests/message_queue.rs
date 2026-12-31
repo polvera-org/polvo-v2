@@ -1,5 +1,6 @@
 mod support;
 
+use std::collections::VecDeque;
 use std::pin::pin;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -76,14 +77,15 @@ impl Fixture {
         chat.unwrap().runs.last().and_then(|run| run.outcome)
     }
 
-    /// Whether the running turn is asked to take what waits in the chat, once its tool has ended.
+    /// Whether the running turn is asked to take what waits in the chat, once the chat's first tool
+    /// has ended.
     async fn offers_after_a_tool(&self, thread_id: &ThreadId) -> bool {
         let chat = || self.storage.get_thread_snapshot(&self.space_id, thread_id);
         // The turn saves the end of the tool and makes the offer in one go, and the test shares its
         // thread: who sees the end also sees the offer.
         wait_until(SOON, || {
             let tools = chat().unwrap().tools;
-            tools.last().is_some_and(|tool| tool.finished_at.is_some())
+            tools.first().is_some_and(|tool| tool.finished_at.is_some())
         })
         .await;
         chat().unwrap().queued.iter().any(|message| message.offered)
@@ -411,6 +413,10 @@ async fn what_waits_goes_with_its_chat() {
 enum Step {
     /// Uses a tool.
     Work,
+    /// Starts a tool, which runs until [`Step::Finish`]. Several run side by side.
+    Start,
+    /// Ends the tool that has run longest.
+    Finish,
     /// Takes the message that it was offered.
     Take,
     Refuse,
@@ -454,6 +460,15 @@ impl Steerable {
     }
 }
 
+fn tool_finished(tool_call_id: String) -> RuntimeEvent {
+    RuntimeEvent::ToolFinished {
+        tool_call_id,
+        is_error: false,
+        output: String::new(),
+        images: Vec::new(),
+    }
+}
+
 #[async_trait::async_trait]
 impl Runtime for Steerable {
     async fn run_turn(&self, req: TurnRequest, sink: Sender<RuntimeEvent>) {
@@ -463,6 +478,7 @@ impl Runtime for Steerable {
         let mut held: Option<Steer> = None;
         let _ = sink.send(RuntimeEvent::RunStarted).await;
         let mut calls = 0;
+        let mut running = VecDeque::new();
         let outcome = loop {
             let step = tokio::select! {
                 () = self.stop.notified() => break RunOutcome::Cancelled,
@@ -474,7 +490,7 @@ impl Runtime for Steerable {
                 step = steps.recv() => step.unwrap(),
             };
             match step {
-                Step::Work => {
+                Step::Work | Step::Start => {
                     calls += 1;
                     let id = format!("{}-{calls}", req.run_id);
                     let started = RuntimeEvent::ToolStarted {
@@ -482,14 +498,16 @@ impl Runtime for Steerable {
                         name: "bash".to_string(),
                         input: json!({}),
                     };
-                    let finished = RuntimeEvent::ToolFinished {
-                        tool_call_id: id,
-                        is_error: false,
-                        output: String::new(),
-                        images: Vec::new(),
-                    };
                     let _ = sink.send(started).await;
-                    let _ = sink.send(finished).await;
+                    if matches!(step, Step::Start) {
+                        running.push_back(id);
+                    } else {
+                        let _ = sink.send(tool_finished(id)).await;
+                    }
+                }
+                Step::Finish => {
+                    let id = running.pop_front().unwrap();
+                    let _ = sink.send(tool_finished(id)).await;
                 }
                 Step::Take => {
                     let steer = held.take().unwrap();
@@ -580,6 +598,24 @@ async fn what_waits_goes_into_the_running_turn_as_one_message_when_its_tools_hav
     message_queue::deliver(&fx.turns, &fx.space_id);
     assert_eq!(agent.got(), ["First", "Second\n\nThird", "Fourth"]);
     assert_eq!(fx.said().1, 2);
+}
+
+#[tokio::test]
+async fn nothing_is_offered_while_a_tool_still_runs_beside_the_one_that_ended() {
+    let (fx, agent, tell) = Steerable::start();
+    fx.say("q1", "First").await;
+    fx.say("q2", "Second").await;
+    tell.send(Step::Start).unwrap();
+    tell.send(Step::Start).unwrap();
+    tell.send(Step::Finish).unwrap();
+    assert!(!fx.offers_after_a_tool(&fx.thread_id).await);
+
+    tell.send(Step::Finish).unwrap();
+    agent.is_offered(&["Second"]).await;
+    tell.send(Step::Take).unwrap();
+    tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
+    fx.free().await;
+    assert_eq!(agent.got(), ["First", "Second"]);
 }
 
 #[tokio::test]
