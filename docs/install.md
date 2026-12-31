@@ -211,30 +211,25 @@ Then Settings → Arms on the hub shows **Ready for workbenches** in the arm's r
 
 #### Set up a Mac
 
-These steps are by hand. [They have not been tried as they stand](#not-yet-tried): the `--from-source` build of step 3 has not run on a Mac.
+These steps are by hand, and need macOS 15 or newer. A script ran the commands of steps 2 and 3 on a new Mac; [nobody has followed the steps as they stand](#not-yet-tried).
 
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and [Homebrew](https://brew.sh). Start Docker, and keep it running until step 3 is done: it builds the image, and the first sandbox makes its disk from it. Workbenches run on libkrun, not in Docker.
-2. Install what makes the disks of the sandboxes (`e2fsprogs`) and what builds libkrun (`rust`, `lld` and `xz`), and put the first on the `PATH` of this Terminal. The build also needs Apple's Command Line Tools, which the install of Homebrew brings.
+2. Install what makes the disks of the sandboxes (`e2fsprogs`) and what libkrun loads (`molten-vk` and `libepoxy`), and put the first on the `PATH` of this Terminal. Step 3 also uses Apple's Command Line Tools, which the install of Homebrew brings.
 
    ```sh
-   brew install e2fsprogs rust lld xz
+   brew install e2fsprogs molten-vk libepoxy
    export PATH="$(brew --prefix e2fsprogs)/sbin:$PATH"
    ```
 
-3. In the same Terminal, install Sandcrab, build the image, build Sandcrab's copy of libkrun, and start one sandbox. That checks that libkrun starts it, and makes the disk from the image that every workbench uses:
+3. In the same Terminal, install Sandcrab, build the image, download Sandcrab's copy of libkrun, and start one sandbox. That checks that libkrun starts it, and makes the disk from the image that every workbench uses:
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/polvera-org/sandcrab/main/scripts/install.sh | sh
    cd ~/.sandcrab/dist/current
-   export SANDCRAB_CRABD="$HOME/.sandcrab/dist/current/crabd"
    templates/build.sh base ts-dev general
-   ~/.local/bin/sandcrab libkrun install --from-source
+   ~/.local/bin/sandcrab libkrun install
    ~/.local/bin/sandcrab --backend libkrun run -t general -- true
    ```
-
-   The `export` is for the last line: the `sandcrab` command does not look for the `crabd` of its own package, as the arm does.
-
-   Homebrew's libkrun is newer than what Sandcrab 0.5.6 takes, so `--from-source` builds the version that it does take.
 4. Start the arm again, so that it looks again:
 
    ```sh
@@ -269,7 +264,7 @@ The test did not try the other devices of your local network. Nothing in Docker'
 
 Nothing in a workbench listens by itself. But when a program there opens a port, on anything but its `127.0.0.1`, the arm itself and every container on Docker's default network can connect to it, the other workbenches of any space among them.
 
-Lend a Linux computer only if the agents of your hub may reach all of this. On a Mac, libkrun is meant to block the Mac and its local network; nobody has tried it.
+Lend a Linux computer only if the agents of your hub may reach all of this. On a Mac, a workbench reached the internet. The metadata address did not answer, and of the few ports tried on its gateway only DNS did. libkrun is meant to block the Mac and its local network; that is not proven.
 
 #### Limits of a workbench
 
@@ -332,14 +327,17 @@ On 2026-12-26 it was also tried on a Mac, with Polvo 0.2.2 and a hub on a VPS be
 
 On 2026-12-28 workbenches were tried on a Mac, with Polvo 0.2.5 and a hub on a VPS behind Caddy. The hub reached Sandcrab on the arm, and the arm's service found `docker` by its `PATH`. `open_workbench` answered `Cannot connect to the Docker daemon` while Docker Desktop was off, and opened a workbench on libkrun once Docker ran. `remove_workbench` removed it.
 
+On 2026-12-30 a script set up a second, new Mac, with Polvo 0.2.6. It ran the commands of steps 2 and 3 of [Set up a Mac](#set-up-a-mac) with Sandcrab 0.5.7 named, then installed Polvo, joined and turned the service on, and workbenches opened there. With Wi-Fi off and the lid closed for about 7 minutes, the arm came back by itself and a workbench went on with its files.
+
+On 2026-12-31, with Polvo 0.2.7, these worked in workbenches on both Macs: `ssh`, a project sent with `rsync`, a build of Polvo from nothing, four workbenches at once and the fifth refused. One arm was then restarted by hand, with `launchctl kickstart -k`: its workbench ended and `ssh` said so, and the workbench on the other Mac went on.
+
 These were not tried:
 
 - **The rest of Git on an arm on a Mac.** The clone and the push above are all that was reported. Not checked there: that `git pull` and `git push` ask for nothing typed, that the Keychain holds no new entry afterwards, and a task moved by a push. Whether the `git` was Apple's or Homebrew's is not known.
-- **The LaunchAgent stopped and started by hand,** with the two `launchctl` commands of [The arm's service](#the-arms-service): that the arm goes offline when you stop it and comes back when you start it.
+- **The LaunchAgent stopped and started by hand,** with the two `launchctl` commands of [The arm's service](#the-arms-service): that the arm goes offline when you stop it and comes back when you start it. The restart above was one command, not a stop and a later start.
 - **`polvo-arm.service` under a real systemd:** that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
-- **The rest of workbenches on a Mac:** [the steps](#set-up-a-mac) as they stand, with `--from-source`; `ssh` into a workbench (the image of that Mac was built before Sandcrab 0.5.5 and has no SSH server), `rsync` and a build in it; what it reaches; and what sleep or a loss of the network does to it.
+- **The rest of workbenches on a Mac:** [the steps](#set-up-a-mac) typed by hand, with an installer that takes the latest Sandcrab; step 4 there, on an arm that joined before its setup; a Mac that has libkrun from an older Sandcrab; and that a workbench cannot reach the Mac or its local network: a first try got no answer, but did not show that anything there would have answered.
 - **The steps of [Set up a Linux arm](#set-up-a-linux-arm), as written, on a computer with Docker.** A test on GitHub installs Sandcrab and builds the image the same way, and opens a workbench, uses `ssh`, `rsync` and `scp` in it and removes it on real Docker, with hub and arm in one program. With the two as separate programs, the row and both tools were tried against a stand-in for Docker, which runs no container; `ssh` was not tried there.
-- **A model that works in a workbench on an arm that is another computer than the hub's.**
 - **A hub on your home network, macOS 15 or later.** The hub of the Mac above is not on its home network. macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
 
 ## Run on a VPS
@@ -399,6 +397,22 @@ Polvo does not update the image of the sandboxes. The `general` template of Sand
 Version 0.1.0 wrote some of its files as root. After an update from it, run `chown -R polvo: /home/polvo/.local/share/polvo` as root once, or Claude Code can look signed out.
 
 **Back up** `~/.local/share/polvo` and the folders of your spaces and projects. The data directory holds the database, the encrypted secrets and their key. Stop Polvo first, with `systemctl --user stop polvo`, so the copy of the database is whole.
+
+**Slow copies to an arm far away (optional).** When packets get lost on the way to an arm, a large `rsync` or `scp` into a workbench there can crawl. The kernel's `bbr` congestion control can help. On one hub, 100 MB to a workbench did not arrive in 9 minutes without it and took under 30 seconds with it. First note what `sysctl net.ipv4.tcp_congestion_control` says, usually `cubic`. Then try `bbr` until the next reboot:
+
+```sh
+sudo modprobe tcp_bbr
+sudo sysctl -w net.ipv4.tcp_congestion_control=bbr
+```
+
+To keep it after a reboot, write two files. The first loads the module at boot, before the second is applied:
+
+```sh
+echo tcp_bbr | sudo tee /etc/modules-load.d/bbr.conf
+echo net.ipv4.tcp_congestion_control=bbr | sudo tee /etc/sysctl.d/99-bbr.conf
+```
+
+To undo it, delete the two files and set the value you noted, as in `sudo sysctl -w net.ipv4.tcp_congestion_control=cubic`. It is a setting of the whole server: every connection made from then on uses it, not only Polvo's. It changes only what the server sends, so a copy from a workbench back to the hub is as before. The two files were not tried.
 
 **Logs:** `journalctl --user -u polvo`. **Forgotten password:** `polvo reset-password`, then `systemctl --user restart polvo` and read the new code as in step 7. **Sign-in keeps waiting:** `polvo reset-sign-in-wait`, then sign in at once.
 
