@@ -341,11 +341,14 @@ On 2026-12-30 a script set up a second, new Mac, with Polvo 0.2.6. It ran the co
 
 On 2026-12-31, with Polvo 0.2.7, these worked in workbenches on both Macs: `ssh`, a project sent with `rsync`, a build of Polvo from nothing, four workbenches at once and the fifth refused. One arm was then restarted by hand, with `launchctl kickstart -k`: its workbench ended and `ssh` said so, and the workbench on the other Mac went on.
 
+On 2026-12-31 the [update from the hub](#update-the-hub-and-its-arms-together) was tried on two computers of GitHub, one with Linux and one with macOS, under a real systemd and a real launchd, with hub and arm on the same computer. The releases came from a stand-in for GitHub. The arm waited for a package that was missing, took it when it was there and came back **Online**. It went back to the old version after five minutes without its hub, and after the new one was killed three times, and took the next **Update**. After **Remove** on the hub the service left it stopped.
+
 These were not tried:
 
+- **An update of an arm from a real release,** on a Mac that people use, with workbenches open on it.
 - **The rest of Git on an arm on a Mac.** The clone and the push above are all that was reported. Not checked there: that `git pull` and `git push` ask for nothing typed, that the Keychain holds no new entry afterwards, and a task moved by a push. Whether the `git` was Apple's or Homebrew's is not known.
 - **The LaunchAgent stopped and started by hand,** with the two `launchctl` commands of [The arm's service](#the-arms-service): that the arm goes offline when you stop it and comes back when you start it. The restart above was one command, not a stop and a later start.
-- **`polvo-arm.service` under a real systemd:** that it starts at login, stays stopped after exit code 78, and goes offline when you stop it.
+- **`polvo-arm.service` at login,** and that the arm goes offline when you stop it.
 - **The rest of workbenches on a Mac:** [the steps](#set-up-a-mac) typed by hand, with an installer that takes the latest Sandcrab; step 4 there, on an arm that joined before its setup; a Mac that has libkrun from an older Sandcrab; and that a workbench cannot reach the Mac or its local network: a first try got no answer, but did not show that anything there would have answered.
 - **The steps of [Set up a Linux arm](#set-up-a-linux-arm), as written, on a computer with Docker.** A test on GitHub installs Sandcrab and builds the image the same way, and opens a workbench, uses `ssh`, `rsync` and `scp` in it and removes it on real Docker, with hub and arm in one program. With the two as separate programs, the row and both tools were tried against a stand-in for Docker, which runs no container; `ssh` was not tried there.
 - **A hub on your home network, macOS 15 or later.** The hub of the Mac above is not on its home network. macOS may keep the LaunchAgent from the local network until you allow it, even though the join from Terminal worked. Then the arm stays offline on the hub, and the log says `Cannot reach the hub`. Allow it in System Settings → Privacy & Security → Local Network; the arm keeps trying by itself.
