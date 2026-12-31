@@ -76,6 +76,19 @@ impl Fixture {
         chat.unwrap().runs.last().and_then(|run| run.outcome)
     }
 
+    /// Whether the running turn is asked to take what waits in the chat, once its tool has ended.
+    async fn offers_after_a_tool(&self, thread_id: &ThreadId) -> bool {
+        let chat = || self.storage.get_thread_snapshot(&self.space_id, thread_id);
+        // The turn saves the end of the tool and makes the offer in one go, and the test shares its
+        // thread: who sees the end also sees the offer.
+        wait_until(SOON, || {
+            let tools = chat().unwrap().tools;
+            tools.last().is_some_and(|tool| tool.finished_at.is_some())
+        })
+        .await;
+        chat().unwrap().queued.iter().any(|message| message.offered)
+    }
+
     async fn free(&self) {
         wait_until(SOON, || self.last_outcome().is_some()).await;
     }
@@ -600,10 +613,10 @@ async fn a_command_waits_for_the_end_of_the_turn() {
     fx.say("q1", "First").await;
     fx.say("q2", "/compact").await;
     tell.send(Step::Work).unwrap();
+    assert!(!fx.offers_after_a_tool(&fx.thread_id).await);
     tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
     wait_until(SOON, || agent.got().len() == 2).await;
     assert_eq!(agent.got(), ["First", "/compact"]);
-    assert!(agent.offered().is_empty());
 }
 
 #[tokio::test]
@@ -790,6 +803,7 @@ async fn the_owners_message_is_put_only_into_a_turn_whose_reply_is_for_the_owner
             .start(space, thread, "Hello?".to_string(), queued.unwrap());
         fx.say("q1", "For you only").await;
         tell.send(Step::Work).unwrap();
+        assert_eq!(fx.offers_after_a_tool(thread).await, offered, "{what}");
         if offered {
             agent.is_offered(&["For you only"]).await;
             tell.send(Step::Take).unwrap();
@@ -797,7 +811,6 @@ async fn the_owners_message_is_put_only_into_a_turn_whose_reply_is_for_the_owner
         tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
         wait_until(SOON, || agent.got().len() == 2).await;
         assert_eq!(agent.got()[1], "For you only", "{what}");
-        assert_eq!(!agent.offered().is_empty(), offered, "{what}");
         assert_eq!(fx.said().1, if offered { 1 } else { 2 }, "{what}");
     }
 }
@@ -844,11 +857,11 @@ async fn a_turn_that_the_owner_did_not_start_does_not_send_a_queue_that_waits_fo
         let (fx, agent, tell) = a_paused_queue().await;
         start_for_another(&fx, role, source);
         tell.send(Step::Work).unwrap();
+        assert!(!fx.offers_after_a_tool(&fx.thread_id).await);
         tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
         wait_until(SOON, || fx.last_outcome() == Some(RunOutcome::Succeeded)).await;
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(agent.got().len(), 2);
-        assert!(agent.offered().is_empty());
         assert_eq!(fx.queued().await, ["Paused"]);
         // Nor does a start of the server.
         message_queue::deliver(&restarted(&fx), &fx.space_id);
@@ -937,6 +950,7 @@ async fn an_answer_to_the_owner_in_a_teammates_chat_is_not_the_result_of_its_tas
     );
     assert!(matches!(queued, Ok(Sent::Queued(_))));
     tell.send(Step::Work).unwrap();
+    assert!(!fx.offers_after_a_tool(&given.thread_id).await);
     tell.send(Step::Say("FINAL REPORT")).unwrap();
     tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
     for reply in ["One", "Two"] {
@@ -944,12 +958,21 @@ async fn an_answer_to_the_owner_in_a_teammates_chat_is_not_the_result_of_its_tas
         tell.send(Step::End(RunOutcome::Succeeded)).unwrap();
     }
     wait_until(SOON, || agent.got().len() == 4).await;
-    assert!(agent.offered().is_empty());
     assert!(agent.got().contains(&"What is your name?".to_string()));
     let chat = (fx.storage).get_thread_snapshot(&fx.space_id, &fx.thread_id);
     let mut messages = chat.unwrap().messages.into_iter();
     let result = messages.find(|m| m.role == MessageRole::Teammate).unwrap();
     assert_eq!(result.text, "FINAL REPORT");
+
+    // Read again once the owner has the answer, it is still what the task's own turn said.
+    wait_until(SOON, || {
+        let chat = (fx.storage).get_thread_snapshot(&fx.space_id, &given.thread_id);
+        let runs = chat.unwrap().runs;
+        runs.len() == 2 && runs.iter().all(|run| run.outcome.is_some())
+    })
+    .await;
+    let read = polvo::delegation::result_of(&fx.storage, &fx.space_id, &given.run_id, usize::MAX);
+    assert_eq!(read.unwrap().1, "FINAL REPORT");
 }
 
 /// The model of Crab, which answers each request with what the test says next.
