@@ -107,7 +107,7 @@ A hub is the Polvo that holds your spaces, your chats and the database, and runs
 
 An arm is the same `polvo` binary. It has no spaces, no login and no database of its own, and needs no model account. Without Docker and Sandcrab it does everything but run sandboxes. One computer can be an arm of one hub. It can also run a Polvo of its own beside the arm: the two have names and data folders of their own.
 
-An arm runs on a Mac with Apple Silicon or on Linux x86_64; there is no Polvo for Linux aarch64. On Linux x86_64 the installer sets an arm up as on a Mac: it installs the binary, writes `polvo-arm.service` and turns it on. The service ran under a real systemd only on [a computer of GitHub](#what-was-tried), and not yet [from a login](#not-yet-tried).
+An arm runs on a Mac with Apple Silicon or on Linux x86_64; there is no Polvo for Linux aarch64. On Linux x86_64 the installer sets an arm up as on a Mac: it installs the binary, writes `polvo-arm.service` and turns it on. The service ran under a real systemd only on a computer of GitHub, and [not yet from a login](#not-yet-tried).
 
 ### What the hub needs
 
@@ -341,7 +341,7 @@ On 2026-12-30 a script set up a second, new Mac, with Polvo 0.2.6. It ran the co
 
 On 2026-12-31, with Polvo 0.2.7, these worked in workbenches on both Macs: `ssh`, a project sent with `rsync`, a build of Polvo from nothing, four workbenches at once and the fifth refused. One arm was then restarted by hand, with `launchctl kickstart -k`: its workbench ended and `ssh` said so, and the workbench on the other Mac went on.
 
-On 2026-12-31 the [update from the hub](#update-the-hub-and-its-arms-together) was tried on two computers of GitHub, one with Linux and one with macOS, under a real systemd and a real launchd, with hub and arm on the same computer. The releases came from a stand-in for GitHub. The arm waited for a package that was missing, took it when it was there and came back **Online**. It went back to the old version after five minutes without its hub, and after the new one was killed three times, and took the next **Update**. After **Remove** on the hub the service left it stopped.
+On 2026-12-31 the [update from the hub](#update-the-hub-and-its-arms-together) was tried on two computers of GitHub, one with Linux and one with macOS, under a real systemd and a real launchd, with hub and arm on the same computer. The releases came from a stand-in for GitHub. The arm waited for a package that was missing, took it when it was there and came back **Online**. It went back to the old version after five minutes without its hub, and after the new one was killed three times, and took the next **Update**. After **Remove** on the hub the service left it stopped. On both systems the installer with `POLVO_INSTALL_ARM_SERVICE=1` started an arm again that ran already; that was tried without open workbenches.
 
 These were not tried:
 
