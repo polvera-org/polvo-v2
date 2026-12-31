@@ -12,8 +12,10 @@ use serde::{Deserialize, Serialize};
 use tokio::signal::ctrl_c;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
+use tokio::time::sleep;
 
 use super::connect::stay_connected;
+use super::update::SelfUpdate;
 use super::{VERSION, sandcrab};
 use crate::auth::write_secret_file;
 use crate::config::{ArmConfig, default_arm_dir, is_loopback, parse_hub_url};
@@ -32,8 +34,20 @@ pub(super) struct SavedHub {
     pub token: String,
 }
 
+/// How `polvo arm` ended, when nothing is wrong.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArmEnd {
+    /// It was told to.
+    Stopped,
+    /// Another version is in the place of this program, and its service must start that.
+    StartAgain,
+}
+
+/// How long the sandboxes have to end when the arm does.
+const LAST_WAIT: Duration = Duration::from_secs(60);
+
 /// What `polvo arm` does: joins a hub when it gets a code, and stays connected to the hub it joined.
-pub async fn run_arm(config: ArmConfig) -> Result<()> {
+pub async fn run_arm(config: ArmConfig) -> Result<ArmEnd> {
     run_arm_as(config, VERSION, sandcrab::installed).await
 }
 
@@ -44,9 +58,31 @@ pub async fn run_arm_as(
     config: ArmConfig,
     version: &str,
     backend: impl FnOnce(&Path) -> Result<SandcrabBuilder>,
-) -> Result<()> {
+) -> Result<ArmEnd> {
     let file = hub_file(config.data_dir.clone())?;
-    let saved = join_or_read(config, &file).await?;
+    let folder = file.parent().context("the arm has no folder")?;
+    // First: a new version that ends before the hub answers must still go back.
+    let update = SelfUpdate::at_start(folder, version);
+    if update.starts_too_often() && update.goes_back() {
+        return Ok(ArmEnd::StartAgain);
+    }
+    match connected_arm(config, &file, version, backend, &update).await {
+        Err(why) if update.goes_back() => {
+            println!("What stopped it: {why:#}");
+            Ok(ArmEnd::StartAgain)
+        }
+        ended => ended,
+    }
+}
+
+async fn connected_arm(
+    config: ArmConfig,
+    file: &Path,
+    version: &str,
+    backend: impl FnOnce(&Path) -> Result<SandcrabBuilder>,
+    update: &SelfUpdate,
+) -> Result<ArmEnd> {
+    let saved = join_or_read(config, file).await?;
     let folder = file.parent().context("the arm has no folder")?;
     // First, so that the arm can answer for its Sandcrab as soon as it is online.
     let server = sandcrab::start(folder, backend).await;
@@ -66,8 +102,9 @@ pub async fn run_arm_as(
         tokio::spawn(server.run(async { _ = stopped.await }))
     });
     let ended = tokio::select! {
-        ended = stay_connected(&saved, version, &socket) => ended,
-        () = told_to_stop() => Ok(()),
+        ended = stay_connected(&saved, version, &socket, update) => ended,
+        () = update.gone_back() => Ok(ArmEnd::StartAgain),
+        () = told_to_stop() => Ok(ArmEnd::Stopped),
     };
     drop(stop);
     if let Some(serving) = serving {
@@ -77,6 +114,8 @@ pub async fn run_arm_as(
             },
             // Asked twice, it does not wait for them.
             () = told_to_stop() => {}
+            // An update must not hang on them. The next start removes them.
+            () = sleep(LAST_WAIT) => {}
         }
     }
     ended

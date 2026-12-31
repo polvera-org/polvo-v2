@@ -40,13 +40,14 @@ esac
 download() {
   url="$1"
   dest="$2"
+  # It gives up when nothing answers, or when the download stands still for a minute.
   if [ -n "${GITHUB_TOKEN:-}" ]; then
-    curl -fsSL \
+    curl -fsSL --connect-timeout 30 --speed-limit 1 --speed-time 60 \
       -H "Authorization: Bearer ${GITHUB_TOKEN}" \
       -H "Accept: application/octet-stream" \
       "$url" -o "$dest"
   else
-    curl -fsSL "$url" -o "$dest"
+    curl -fsSL --connect-timeout 30 --speed-limit 1 --speed-time 60 "$url" -o "$dest"
   fi
 }
 
@@ -80,8 +81,12 @@ else
     url="https://github.com/${REPO}/releases/download/${tag}/${asset}"
   fi
   echo "Downloading $url"
-  # A download that broke halfway leaves a part of the file: it is no package.
-  download "$url" "$tarball" || rm -f "$tarball"
+  failure=0
+  download "$url" "$tarball" || failure=$?
+  if [ "$failure" -ne 0 ]; then
+    # A download that broke halfway leaves a part of the file: it is no package.
+    rm -f "$tarball"
+  fi
   if [ ! -s "$tarball" ] && [ "$VERSION" = "latest" ]; then
     # A new release gets the package of each system when its build is done. Until this system's
     # is there, install the newest release that has it.
@@ -94,6 +99,11 @@ else
   fi
   if [ ! -s "$tarball" ]; then
     echo "Could not download $asset." >&2
+    # curl's 22: the server answered, and has no such file or not now. An arm that updates itself
+    # runs this script and tries again after a 3.
+    if [ "$failure" -eq 22 ]; then
+      exit 3
+    fi
     exit 1
   fi
 fi

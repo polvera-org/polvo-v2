@@ -123,6 +123,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/arms/codes", post(arms::make_code_handler))
         .route("/api/v1/arms/{arm_id}", delete(arms::remove_arm_handler))
         .route(
+            "/api/v1/arms/{arm_id}/update",
+            post(arms::update_arm_handler),
+        )
+        .route(
             "/api/v1/arms/{arm_id}/workbenches",
             get(arms::list_workbenches_handler),
         )

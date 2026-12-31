@@ -139,6 +139,9 @@ install_autostart_service() {
   esac
 }
 
+# Both files set POLVO_ARM_SERVICE: with it `polvo arm` knows that it is started again after a failure,
+# which it needs to update itself.
+#
 # `polvo arm` exits with 78 when another start cannot help: not joined, or removed on the hub.
 # launchd cannot leave out one exit code, it can only restart after a failure and not after a
 # success. So this line turns 78 into a success and passes every other exit on.
@@ -177,6 +180,8 @@ install_macos_arm_agent() {
   <dict>
     <key>PATH</key>
     <string>$(polvo_xml_escape "$POLVO_ARM_MACOS_PATH")</string>
+    <key>POLVO_ARM_SERVICE</key>
+    <string>1</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -219,6 +224,7 @@ Description=Polvo arm
 
 [Service]
 ExecStart="$(polvo_unit_escape "$bin")" arm
+Environment="POLVO_ARM_SERVICE=1"
 ${data_home_line}
 Restart=on-failure
 RestartSec=2

@@ -3,14 +3,14 @@
 
 use axum::Json;
 use axum::extract::{Path, State, WebSocketUpgrade};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
 use chrono::{Duration, SecondsFormat, Utc};
 use tokio::time::timeout;
 
 use crate::arms::{
-    CODE_MINUTES, CodeRefusal, Goodbye, MAX_CHUNK, NEEDS_UPDATE, Removal, STREAM_HEADER, VERSION,
-    VERSION_HEADER, WORKBENCHES_HEADER, WorkbenchId,
+    CODE_MINUTES, CodeRefusal, Goodbye, MAX_CHUNK, NEEDS_UPDATE, Removal, STREAM_HEADER,
+    UPDATE_HEADER, VERSION, VERSION_HEADER, WORKBENCHES_HEADER, WorkbenchId,
 };
 use crate::auth::{AuthService, generate_token, sha256_hex};
 use crate::http::helpers::find_space;
@@ -56,6 +56,20 @@ pub(super) async fn remove_arm_handler(
     state.arms.end(&id, Goodbye::Removed);
     state.arms.changed();
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The arm hears of it when it asks for a connection the next time.
+pub(super) async fn update_arm_handler(
+    State(state): State<AppState>,
+    Path(id): Path<ArmId>,
+) -> Result<StatusCode, ApiError> {
+    let known = state.storage.arm_token_hash(&id);
+    if known.map_err(ApiError::internal)?.is_none() {
+        return Err(ApiError::not_found("arm_not_found", "There is no such arm"));
+    }
+    let asked = state.arms.ask_update(&id);
+    asked.map_err(|why| ApiError::conflict("arm_cannot_update", why))?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 pub(super) async fn list_workbenches_handler(
@@ -177,15 +191,23 @@ pub(super) async fn connect_handler(
     let version = version
         .and_then(|version| version.to_str().ok())
         .filter(|version| !version.is_empty() && version.len() <= 32);
-    if !state.arms.takes(&arm, version) {
+    if version != Some(VERSION) {
+        let said = headers.get(UPDATE_HEADER).map(|said| said.as_bytes());
+        let wanted = state.arms.refused(&arm, version, said);
         let theirs = version.map_or("an older Polvo".to_string(), |v| format!("Polvo {v}"));
-        return Err(ApiError::conflict(
+        let refusal = ApiError::conflict(
             NEEDS_UPDATE,
             format!(
                 "This computer runs {theirs} and the hub runs Polvo {VERSION}. Update the older \
                  one. After updating an arm, stop it and start it again."
             ),
-        ));
+        );
+        let mut refusal = refusal.into_response();
+        if wanted {
+            let version = HeaderValue::from_static(VERSION);
+            refusal.headers_mut().insert(UPDATE_HEADER, version);
+        }
+        return Ok(refusal);
     }
     let token_hash = sha256_hex(AuthService::extract_bearer(&headers).unwrap_or_default());
     let workbenches = headers.get(WORKBENCHES_HEADER).cloned();
