@@ -14,6 +14,12 @@ import './arms.css'
 // How long the hub takes a code.
 const CODE_LIFETIME_MS = 10 * 60_000
 
+/** Says at once that the update was asked, unless the list already says how far it is. */
+const withAsked = (arm: Arm): Arm =>
+  arm.update?.state === 'ready' || arm.update?.state === 'failed'
+    ? { ...arm, update: { ...arm.update, state: 'asked', message: undefined } }
+    : arm
+
 /** The arms of the hub, which every space shares, and how to clone the open `space` onto one. */
 export function ArmsSettings({ space }: { space: Space }) {
   const [listed, setListed, failed, reload] = useSpaceData(space.id, ARMS_CHANGED, listArms)
@@ -87,7 +93,13 @@ export function ArmsSettings({ space }: { space: Space }) {
       {!!arms?.length && (
         <ul className="arm-list">
           {arms.map((arm) => (
-            <ArmRow key={arm.id} arm={arm} spaceId={space.id} remove={() => setRemoving(arm)} />
+            <ArmRow
+              key={arm.id}
+              arm={arm}
+              spaceId={space.id}
+              remove={() => setRemoving(arm)}
+              asked={() => setListed((now) => now && { ...now, arms: now.arms.map((a) => (a.id === arm.id ? withAsked(a) : a)) })}
+            />
           ))}
         </ul>
       )}
