@@ -18,13 +18,14 @@ A comment that github.comment posted is dropped: its last line is the marker of 
 """
 
 import json
+import re
 import sys
 
 # The rest is on GitHub. Even if JSON writes each character as six bytes, the answer stays under
 # the 64 KiB that Polvo reads.
 MAX_COMMENT_CHARS = 8_000
-# How the last line of a comment starts that github.comment posted.
-MARKER = "<!-- polvo:github.comment"
+# The whole last line of a comment that github.comment posted: `marker` in pull_request.py.
+MARKER = re.compile(r"<!-- polvo:github\.comment( [0-9a-f]+)? -->")
 
 
 def check_finished(body):
@@ -76,7 +77,7 @@ def commented(body):
     kind = "pull request" if issue.get("pull_request") else "issue"
     said = comment["body"] or ""
     # Only the last line: a person who quotes such a comment is still heard.
-    if said.rstrip().rpartition("\n")[2].startswith(MARKER):
+    if MARKER.fullmatch(said.rstrip().rpartition("\n")[2]):
         return None
     if len(said) > MAX_COMMENT_CHARS:
         said = f"{said[:MAX_COMMENT_CHARS]}\n\n(The comment was longer. Polvo cut the rest.)"

@@ -156,6 +156,69 @@ async fn the_state_of_the_checks_follows_the_newest_run_of_each_workflow() {
     // It failed first and then ran again.
     let runs = json!([ci(9, json!("success")), ci(8, json!("failure"))]);
     assert_eq!(state("octo/again", runs).await, "passed 0");
+    // A newer run that was skipped says nothing about the failure before it.
+    let failed = failing("octo/skipped", json!("failure"))[0].clone();
+    let runs = json!([ci(11, json!("skipped")), failed]);
+    assert_eq!(state("octo/skipped", runs).await, "failed 1");
+    let runs = json!([ci(11, json!("skipped")), ci(8, json!("skipped"))]);
+    assert_eq!(state("octo/only-skipped", runs).await, "passed 0");
+}
+
+/// Whoever opens a pull request names its jobs, steps and branch. The next step of a workflow reads
+/// the last 12,000 characters of the answer, as Polvo writes it.
+#[tokio::test]
+async fn names_are_one_short_line_and_a_long_answer_keeps_the_failed_jobs() {
+    let read = async |repository: &str, name: &str, body: &str| {
+        let mut run_of_ci = ci(10, json!("failure"));
+        run_of_ci["name"] = json!(name);
+        let data = pull(repository, ME, json!([run_of_ci]));
+        let job = json!({
+            "name": name, "conclusion": "failure", "html_url": "https://github.com/job/2",
+            "steps": [{ "name": name, "conclusion": "failure" }],
+        });
+        let jobs = json!({ "jobs": vec![job; 30] });
+        has(&format!("/repos/{repository}/actions/runs/10/jobs"), jobs);
+        let changed = json!({
+            "html_url": "https://github.com/pull/2", "title": "Update it", "body": body,
+            "state": "open", "user": { "id": ME, "login": "octobot" },
+            "head": { "ref": name, "sha": COMMIT },
+        });
+        has(&format!("/repos/{repository}/pulls/2"), changed);
+        let answer = done(run("read-pull-request", Value::Null, data, None).await);
+        let chars = answer.to_string().chars().count();
+        assert!(chars <= 12_000, "{repository} {chars}");
+        answer
+    };
+    // A name that would pass for lines of its own, and that turns the direction of the text.
+    let lines = read("octo/lines", &"a\n\u{202e}".repeat(300), "Why").await;
+    let first = &lines["checks"]["failed"][0];
+    for name in [&lines["branch"], &first["step"], &first["check"]] {
+        let name = name.as_str().unwrap();
+        assert!(name.starts_with("a a a") && name.ends_with('…'), "{name}");
+        assert!(!name.contains(['\n', '\u{202e}']), "{name:?}");
+    }
+    assert_eq!(lines["branch"].as_str().unwrap().chars().count(), 100);
+    assert_eq!(lines["text"], "Why", "a short description stays");
+
+    // Quotes take two characters each, in the names and in the description.
+    for (repository, unit) in [("octo/long", "x"), ("octo/quotes", "\"")] {
+        let answer = read(repository, &unit.repeat(300), &"\"".repeat(9_000)).await;
+        let checks = &answer["checks"];
+        assert_eq!(checks["failed_in_all"], 30);
+        assert!(checks["failed"].as_array().unwrap().len() >= 10, "{checks}");
+        let text = answer["text"].as_str().unwrap();
+        assert!(text.ends_with("(The description was longer. Polvo cut the rest.)"));
+    }
+
+    // With names of a usual length all 20 stay, and the description gives way.
+    let usual = read(
+        "octo/usual",
+        "Run the tests of the server on Linux",
+        &"\"".repeat(9_000),
+    )
+    .await;
+    assert_eq!(usual["checks"]["failed"].as_array().unwrap().len(), 20);
+    assert!(usual["text"].as_str().unwrap().len() > 1_000);
 }
 
 /// The condition of the example workflow: each of these ends the run before an agent works.
@@ -221,8 +284,10 @@ async fn a_report_is_posted_once_for_each_commit() {
     done(report(&data).await);
     assert_eq!(
         posted("octo/once"),
-        [COMMIT, "the-next-commit"]
-            .map(|commit| format!("It broke.\n\n<!-- polvo:github.comment {commit} -->"))
+        [COMMIT, "the-next-commit"].map(|commit| format!(
+            "About commit {}.\n\nIt broke.\n\n<!-- polvo:github.comment {commit} -->",
+            &commit[..7]
+        ))
     );
 
     // Without an event the commit is the last one of the pull request.
@@ -231,6 +296,22 @@ async fn a_report_is_posted_once_for_each_commit() {
     });
     let again = run("comment", input, Value::Null, None).await;
     assert!(skipped(again).contains("on this commit already"));
+}
+
+/// What an agent quotes, such as a line of a log, can hold a name. GitHub notifies who stands after
+/// an `@`, also one that is written as an entity.
+#[tokio::test]
+async fn a_comment_notifies_nobody() {
+    let data = pull("octo/names", ME, json!([]));
+    let text = "@octocat **@octo/team** _@a_ me@example.com \\@b &#64;c &#0064;d &#x40;e &#X040;f &commat;g \
+                &#64h &#640;";
+    let input = json!({ "text": text });
+    done(run("comment", input, data.clone(), None).await);
+    done(run("comment", json!({ "result": "explain" }), data, Some(text)).await);
+    let quiet = "@\u{200b}octocat **@\u{200b}octo/team** _@\u{200b}a_ me@\u{200b}example.com \\@\u{200b}b \
+                 @\u{200b}c @\u{200b}d @\u{200b}e @\u{200b}f @\u{200b}g @\u{200b}h &#640;";
+    let wanted = format!("{quiet}\n\n<!-- polvo:github.comment -->");
+    assert_eq!(posted("octo/names"), [wanted.clone(), wanted]);
 }
 
 /// A comment that the action posted comes back from GitHub, and starts nothing.
@@ -265,6 +346,9 @@ async fn what_the_action_posts_is_dropped_when_it_comes_back() {
         assert!(back(&quoted).await.is_some());
         assert!(back(&comment.replace('\n', "\n> ")).await.is_some());
         assert!(back(&format!("{comment}\nWhy?")).await.is_some());
+        // So is one whose last line only begins or ends like it.
+        assert!(back(&format!("{comment} Why?")).await.is_some());
+        assert!(back(&format!("{comment} -->")).await.is_some());
     }
 }
 

@@ -137,13 +137,13 @@ with urllib.request.urlopen(request, timeout=30) as reply:
 
 Without `setup`, the page shows all fields and one button. With it, the page leads the owner step by step ([`extensions/setup.rs`](../apps/server/src/extensions/setup.rs)). Slack's is the example. All words are the extension's own: Polvo has none for a single service.
 
-**`answer` and `try` are made for a service that people chat in:** the second stage picks the agent that gets the messages, and `try` waits for one. For a service that only reports something, such as a booking or a payment, write `connect` alone: its parts take the secrets and, with `address_check`, show the webhook address. The owner then turns the workflow on under **Events**.
+**`try` is made for a service that people chat in:** it waits for a message and its answer. For a service that only reports something, such as a booking or a payment, leave it out. The second stage, which the page calls **Agent**, then speaks of events and not of messages. `connect` alone is enough too: its parts take the secrets and, with `address_check`, show the webhook address, and the owner then turns the workflow on under **Events**.
 
 | Key | What it is |
 | --- | --- |
 | `connect` | The parts of the first stage, at least one. Each has `title`, `text`, and `fields`, `address_check: true` or both. It can have `link`, `help` and `text_without_address`. |
 | `answer` | `workflow`, the name of a file in the extension's `workflows/` without `.yaml`, and `events`, without the id: `[dm, mention]`. The second stage: the owner picks an agent, reads and approves it, and the page puts the file into the space. A part of `connect` must ask for the secret that `webhook` names: without it no message is accepted. |
-| `try` | What to try then. Each has `title`, `text`, `event` (one of those in `answer`) and `until`: `sender_allowed` (the owner let the sender of the message in) or `answered` (its run is done). It can have `copy`, a list of texts to copy, and `help`. |
+| `try` | What to try then. Each has `title`, `text`, `event` (one of those in `answer`) and `until`: `sender_allowed` (the owner let the sender of the message in) or `answered` (its run is done). With it, the second stage speaks of messages and answers; without it, of events. It can have `copy`, a list of texts to copy, and `help`. |
 
 ```yaml
 setup:
@@ -481,7 +481,7 @@ Every place where `api: 0` is shaped by Slack alone, or is known to be unfinishe
 
 **The setup, shaped by Slack.** What GitHub's needed and did not find:
 
-- **The second and third stage are about a person who writes a message and gets an answer.** The page says "reads each message and writes the answer" for a finished check too. `try` can only wait for a sender who says "this is me", or for a run that is done, and a run that skipped is done as well. So GitHub has no `try`, and the owner goes to the allowlist without being led there.
+- **The second and third stage are about a person who writes a message and gets an answer.** Without `try` the page speaks of events and work instead of messages and answers. `try` can only wait for a sender who says "this is me", or for a run that is done, and a run that skipped is done as well. So GitHub has no `try`, and the owner goes to the allowlist without being led there.
 - **No part can ask for something that is no field of the connection,** such as the name of a repository. So there is no link to the page where its webhook is made: the text says the way.
 - **A secret that the owner makes up** has no button that makes one, and is not shown again when the service needs the same text in the next part.
 - **A part has one `link`,** and a field one `prefix`. GitHub's tokens start with `github_pat_` or `ghp_`, so the field names neither and takes any text.
