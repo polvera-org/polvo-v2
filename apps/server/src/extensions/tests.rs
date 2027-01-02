@@ -134,6 +134,16 @@ receive:
         ["python3", "receive.py"]
     );
 
+    let signing = "signing: hmac-sha256\n  signature_header: x-hub-signature-256";
+    let manifest = text.replace("signing: slack-v0", signing);
+    let manifest = read_manifest(&"github".parse().unwrap(), &manifest).unwrap();
+    assert_eq!(
+        manifest.webhook.unwrap().signing,
+        WebhookSigning::HmacSha256 {
+            signature_header: HeaderName::from_static("x-hub-signature-256"),
+        }
+    );
+
     // Only the events of Polvo itself need no webhook.
     let alone = "api: 0\ntitle: X\nevents: { mention: { description: Mention } }\n";
     assert!(refused(alone).contains("`webhook` is needed"));
@@ -173,6 +183,30 @@ receive:
                 "{base}webhook: {{ signing: slack-v0, secret: signing_secret, header: x }}\n{valid_events}{valid_receive}"
             ),
             "unknown field `header`",
+        ),
+        (
+            format!(
+                "{base}webhook: {{ signing: hmac-sha256, secret: signing_secret }}\n{valid_events}{valid_receive}"
+            ),
+            "`webhook.signature_header` is needed with `hmac-sha256`",
+        ),
+        (
+            format!(
+                "{base}webhook: {{ signing: slack-v0, signature_header: x-slack-signature, secret: signing_secret }}\n{valid_events}{valid_receive}"
+            ),
+            "`webhook.signature_header` is not for `slack-v0`",
+        ),
+        (
+            format!(
+                "{base}webhook: {{ signing: hmac-sha256, signature_header: X-Hub-Signature-256, secret: signing_secret }}\n{valid_events}{valid_receive}"
+            ),
+            "`X-Hub-Signature-256` is not the name of a header in lowercase",
+        ),
+        (
+            format!(
+                "{base}webhook: {{ signing: hmac-sha256, signature_header: '', secret: signing_secret }}\n{valid_events}{valid_receive}"
+            ),
+            "`webhook.signature_header`: `` is not the name",
         ),
         (
             format!(

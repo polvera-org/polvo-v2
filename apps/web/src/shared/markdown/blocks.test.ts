@@ -2,9 +2,10 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Editor, Extension, type JSONContent } from '@tiptap/core'
-import { undo } from '@tiptap/pm/history'
+import { redo, undo } from '@tiptap/pm/history'
 import { NodeSelection, type Transaction } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
+import { blockChoices, putBlock } from './blockKinds'
 import { addBelow, blockAtCaret, deleteBlock, duplicateBlock, moveBlock, nextTo, placeFor } from './blocks'
 import { openMarkdown, saveMarkdown } from './markdownDocument'
 import { markdownExtensions } from './markdownExtensions'
@@ -253,4 +254,218 @@ it('Nothing gets above the properties', () => {
   expect(editor.state.doc.eq(doc)).toBe(true)
   editor.view.dispatch(editor.state.tr.delete(0, doc.child(0).nodeSize))
   expect(save()).toMatch(/^\s*One/)
+})
+
+/** Puts the caret after `words` and takes the block from the menu of "/". */
+function choose({ editor, caret }: ReturnType<typeof edit>, words: string, name: string) {
+  caret(words)
+  editor.view.dispatch(editor.state.tr.insertText(' /x'))
+  const to = editor.state.selection.from
+  putBlock(editor, blockChoices.find((kind) => kind.name === name)!, { from: to - 3, to })
+}
+
+describe('a block put into a list', () => {
+  it.each(['    ', '\t'])('indented by %j opens again as the same list', (indent) => {
+    const edited = edit(`- one\n- two\n${indent}- deep\n`)
+    choose(edited, 'two', 'Code block')
+    opensAgain(edited)
+  })
+
+  it.each(['  ', '    '])('as a divider into a nested item leaves it nested (%j)', (indent) => {
+    const edited = edit(`- one\n- two\n${indent}- deep\n`)
+    choose(edited, 'deep', 'Divider')
+    expect(edited.save()).toBe('- one\n- two\n  - deep\n\n    ---\n')
+    expect(String(edit(edited.save()).editor.state.doc)).toBe(
+      'doc(bulletList(listItem(paragraph("one")), listItem(paragraph("two"), bulletList(listItem(paragraph("deep"), horizontalRule)))))',
+    )
+  })
+})
+
+/** Types `added` after `words`. */
+function type({ editor, caret }: ReturnType<typeof edit>, words: string, added: string) {
+  caret(words)
+  editor.view.dispatch(editor.state.tr.insertText(added))
+}
+
+describe('a bare address', () => {
+  it.each([
+    ['https://a.b/c_d\n', 'c_', 'https://a.b/c_newd\n'],
+    ['see www.a.b/cd now\n', '/c', 'see www.a.b/cnewd now\n'],
+    ['me@a.bcd\n', 'me', 'menew@a.bcd\n'],
+    ['https://a.b/c_d\n', 'c_d', 'https://a.b/c_dnew\n'],
+    ['[https://a.b/c_d](https://a.b/c_d)\n', 'c_', 'https://a.b/c_newd\n'],
+    ['[https://a.b/c_d](https://else.where)\n', 'c_', '[https://a.b/c_newd](https://else.where)\n'],
+    ['[the page](https://a.b)\n', 'the', '[thenew page](https://a.b)\n'],
+  ])('leads where its words say after they change: %j', (text, words, saved) => {
+    const edited = edit(text)
+    type(edited, words, 'new')
+    expect(edited.save()).toBe(saved)
+    undo(edited.editor.state, edited.editor.view.dispatch)
+    expect(edited.save()).toBe(text)
+  })
+
+  it('does not take in a full stop typed after it, and follows on behind it', () => {
+    const edited = edit('https://a.b/page\n')
+    type(edited, 'page', '.')
+    expect(edited.save()).toBe('[https://a.b/page.](https://a.b/page)\n')
+    type(edited, 'page.', 'html')
+    expect(edited.save()).toBe('https://a.b/page.html\n')
+  })
+
+  it('follows while its end is deleted and typed again', () => {
+    const edited = edit('https://a.b/c\n')
+    for (let end = 14; end > 9; end--) edited.editor.view.dispatch(edited.editor.state.tr.delete(end - 1, end))
+    type(edited, 'https://', 'd.e')
+    expect(edited.save()).toBe('https://d.e\n')
+  })
+
+  it('keeps its link when other words take its place', () => {
+    const edited = edit('https://a.b\n')
+    edited.editor.commands.setTextSelection({ from: 1, to: 12 })
+    edited.editor.view.dispatch(edited.editor.state.tr.insertText('there'))
+    expect(edited.save()).toBe('[there](https://a.b)\n')
+  })
+})
+
+describe('a list that is shown as source', () => {
+  it.each([
+    ['- # h\n- b\n', '* # h\n* b'],
+    ['1. # h\n2. b\n', '1) # h\n2) b'],
+    ['- <b>h</b>\n- b\n', '* <b>h</b>\n* b'],
+  ])('stays apart from its copy: %j', (text, copy) => {
+    const edited = edit(text)
+    edited.do((tr) => duplicateBlock(tr, 0))
+    expect(edited.save()).toBe(`${text}\n${copy}\n`)
+    expect(edit(edited.save()).editor.state.doc.childCount).toBe(2)
+  })
+})
+
+describe('a list item that starts with a code block', () => {
+  it.each(['- ```\n  code\n  ```\n', '1. ```js\n   code\n   ```\n2. b\n'])('has no empty first line after a change: %j', (text) => {
+    const edited = edit(text)
+    type(edited, 'code', 'X')
+    expect(edited.save()).toBe(text.replace('code', 'codeX'))
+    opensAgain(edited)
+  })
+
+  it.each(['- [ ] aa\n  ```js\n  x()\n  ```\n', '* [x] aa\n  ~~~\n  x()\n  ~~~\n'])('keeps its code in a to-do item without words: %j', (text) => {
+    const edited = edit(text)
+    edited.caret('aa')
+    const to = edited.editor.state.selection.from
+    edited.editor.view.dispatch(edited.editor.state.tr.delete(to - 2, to))
+    opensAgain(edited)
+    const again = edit(edited.save())
+    expect(String(again.editor.state.doc)).toBe('doc(taskList(taskItem(paragraph, codeBlock("x()"))))')
+  })
+})
+
+describe('a code fence that was never closed', () => {
+  it.each([
+    ['top\n\n```\ncode\n', '```\ncode\n```\n\ntop'],
+    ['top\n\n```\ncode', '```\ncode\n```\n\ntop'],
+    ['top\n\n~~~~js\ncode\n\n', '~~~~js\ncode\n\n~~~~\n\ntop'],
+  ])('is closed when text comes to stand below it: %j', (text, saved) => {
+    const edited = edit(text)
+    edited.do((tr) => moveBlock(tr, edited.at(1), 0))
+    expect(edited.save()).toBe(saved)
+    expect(edit(edited.save()).editor.state.doc.childCount).toBe(2)
+    undo(edited.editor.state, edited.editor.view.dispatch)
+    expect(edited.save()).toBe(text)
+  })
+})
+
+describe('an item taken out of a numbered list', () => {
+  const text = '1. a\n2. b\n   - n\n3. c\n4. d\n'
+  it.each<[string, (edited: ReturnType<typeof edit>) => void]>([
+    ['by the keys', ({ editor }) => void editor.commands.liftListItem('listItem')],
+    ['as plain text', ({ editor }) => void blockChoices.find(({ name }) => name === 'Text')!.turn(editor.chain()).run()],
+    ['by the list button', ({ editor }) => void editor.commands.toggleOrderedList()],
+  ])('%s, leaves those below it counting on', (_, take) => {
+    const edited = edit(text)
+    edited.caret('b')
+    take(edited)
+    expect(edited.save()).toBe('1. a\n\nb\n\n- n\n\n2. c\n3. d\n')
+    opensAgain(edited)
+    undo(edited.editor.state, edited.editor.view.dispatch)
+    expect(edited.save()).toBe(text)
+  })
+
+  it('counts on from the number that the list starts with', () => {
+    const edited = edit('5. a\n6. b\n7. c\n')
+    edited.caret('b')
+    edited.editor.commands.liftListItem('listItem')
+    expect(edited.save()).toBe('5. a\n\nb\n\n6. c\n')
+  })
+})
+
+it('A copy of a numbered list does not change how the list counts', () => {
+  const edited = edit('1. a\n2. b\n3. c\n')
+  edited.do((tr) => duplicateBlock(tr, 0))
+  edited.caret('b')
+  edited.editor.commands.liftListItem('listItem')
+  // The caret is in the copy, which has another sign than the list above it.
+  expect(edited.save()).toBe('1. a\n2. b\n3. c\n\n1) a\n\nb\n\n2. c\n')
+  opensAgain(edited)
+})
+
+describe('undo and redo give back what was there', () => {
+  it.each<[string, string, (edited: ReturnType<typeof edit>) => void]>([
+    ['two lists joined by the list button', '1. aa\n2. bb\n\ntext\n\n5. ee\n6. ff\n', (edited) => {
+      edited.caret('text')
+      edited.editor.commands.toggleOrderedList()
+    }],
+    ['two lists with other signs joined by Backspace', '5. aa\n6. bb\n\n5) ee\n6) ff\n', (edited) => {
+      edited.editor.commands.setTextSelection(edited.editor.state.doc.child(0).nodeSize + 3)
+      edited.editor.commands.joinBackward()
+    }],
+    ['a link that leads elsewhere on purpose', '[https://a.b/x](https://a.b/xy)\n', (edited) => type(edited, '/x', 'y')],
+  ])('%s', (_, text, change) => {
+    const edited = edit(text)
+    change(edited)
+    const changed = edited.save()
+    expect(changed).not.toBe(text)
+    undo(edited.editor.state, edited.editor.view.dispatch)
+    expect(edited.save()).toBe(text)
+    redo(edited.editor.state, edited.editor.view.dispatch)
+    expect(edited.save()).toBe(changed)
+  })
+})
+
+describe('an item put under the one above it', () => {
+  it.each([
+    ['1. aa\n2. bb\n3. cc\n4. dd\n', '1. aa\n2. bb\n   1. cc\n3. dd\n'],
+    ['5. aa\n6. bb\n7. cc\n', '5. aa\n6. bb\n   1. cc\n'],
+  ])('starts a numbered list at 1: %j', (text, saved) => {
+    const edited = edit(text)
+    edited.caret('cc')
+    edited.editor.commands.sinkListItem('listItem')
+    expect(edited.save()).toBe(saved)
+  })
+})
+
+it.each([
+  '- [ ] aa\n  ```js\n  x()\n  ```\n- [x] bb\n  - [ ] cc\n',
+  '5) aa\n6) bb\n\t1) cc\n\t2) dd\n7) ee\n\n1. ff\n2. https://a.b/c\n',
+  '- # h\n- bb\n\n```\ncode\n',
+])('undo gives the file back after a change at any line: %j', (text) => {
+  const changes: ((edited: ReturnType<typeof edit>) => unknown)[] = [
+    ({ editor }) => editor.commands.liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem'),
+    ({ editor }) => editor.commands.sinkListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem'),
+    ({ editor }) => editor.commands.joinBackward(),
+    ({ editor }) => editor.commands.toggleOrderedList(),
+    ({ editor }) => editor.view.dispatch(editor.state.tr.insertText('y')),
+    ({ editor }) => putBlock(editor, blockChoices.find(({ name }) => name === 'Code block')!, editor.state.selection),
+    (edited) => edited.do((tr) => duplicateBlock(tr, 0)),
+    (edited) => edited.do((tr) => moveBlock(tr, edited.at(edited.editor.state.doc.childCount - 1), 0)),
+  ]
+  const ends: number[] = []
+  edit(text).editor.state.doc.descendants((node, pos) => void (node.isTextblock && ends.push(pos + node.nodeSize - 1)))
+  for (const end of ends)
+    changes.forEach((change, i) => {
+      const edited = edit(text)
+      edited.editor.commands.setTextSelection(end)
+      change(edited)
+      undo(edited.editor.state, edited.editor.view.dispatch)
+      expect(edited.save(), `change ${i} at ${end}`).toBe(text)
+    })
 })

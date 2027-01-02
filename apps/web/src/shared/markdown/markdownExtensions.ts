@@ -13,13 +13,16 @@ import {
   type RenderContext,
 } from '@tiptap/core'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
+import type { Mark, MarkType, Node as EditorNode } from '@tiptap/pm/model'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
-import { ReplaceAroundStep } from '@tiptap/pm/transform'
+import { Mapping, ReplaceAroundStep } from '@tiptap/pm/transform'
+import { isHistoryTransaction } from '@tiptap/pm/history'
 import StarterKit from '@tiptap/starter-kit'
 import { barAtCaret } from './blockBar'
 import { blockAtCaret, isProperties, moveBlock, nextTo } from './blocks'
 import { codeBlock, codeColours } from './codeBlock'
 import { isWebAddress, linkAddress } from './links'
+import { withAddresses } from './markdownTree'
 import { readNoteLink } from './noteLink'
 import { oneLine, tableExtensions } from './tables'
 
@@ -53,7 +56,9 @@ function renderItem(sign: string, node: JSONContent, h: MarkdownRendererHelpers,
     const part = h.renderChild?.(child, i) ?? ''
     // Only a list and a code block can follow the line above without an empty line.
     const follows = !text || /^(?:(?:[-*+]|1[.)]) \S|```|~~~)/.test(part)
-    if (part) text += (i ? (follows ? '\n' : '\n\n') : '') + part
+    // An item whose first line is empty can start with its code on the line of the sign.
+    const first = !i || (!text && !sign.endsWith(']') && /^(?:```|~~~)/.test(part))
+    if (part) text += (first ? '' : follows ? '\n' : '\n\n') + part
   })
   return `${sign} ${text}`.replace(/\n(?!\n|$)/g, '\n' + ' '.repeat(indent)).trimEnd()
 }
@@ -266,6 +271,100 @@ const MoveBlock = Extension.create({
   },
 })
 
+/** How the words of an address look, and what stands before them in where they lead. */
+const addressKinds: [scheme: string, looks: RegExp][] = [
+  ['', /^(?:https?:\/\/|mailto:)\S*$/i],
+  ['http://', /^www\.\S*$/i],
+  ['mailto:', /^\S*@\S*$/],
+]
+
+/** The part of the words that is the address: a full stop after it is not. All of them while it is not finished. */
+const addressIn = (words: string) => {
+  const [first] = withAddresses(words)
+  return first?.href ? first.text : words
+}
+
+/** A link whose words are its address leads where they say, also after they change. */
+const AddressWords = Extension.create({
+  name: 'addressWords',
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      appendTransaction: (transactions, { doc: before }, { doc, tr, schema }) => {
+        if (!transactions.some((transaction) => transaction.docChanged) || transactions.some(isHistoryTransaction)) return null
+        const mapping = new Mapping()
+        transactions.forEach((transaction) => mapping.appendMapping(transaction.mapping))
+        const now = linksIn(doc, schema.marks.link)
+        for (const old of linksIn(before, schema.marks.link)) {
+          const from = mapping.map(old.from, 1)
+          const to = mapping.map(old.to, -1)
+          // Only a link whose words changed. Reading an address takes time.
+          const changed = now.filter((l) => l.to > from && l.from < to && l.words !== old.words && l.mark.eq(old.mark))
+          if (!changed.length) continue
+          const { href } = old.mark.attrs
+          const kind = addressKinds.find(([scheme, looks]) => looks.test(old.words) && href === scheme + addressIn(old.words))
+          if (!kind) continue
+          const [scheme, looks] = kind
+          for (const link of changed) {
+            if (!looks.test(link.words)) continue
+            const next = scheme + addressIn(link.words)
+            if (next === href) continue
+            tr.removeMark(link.from, link.to, link.mark)
+            tr.addMark(link.from, link.to, schema.marks.link.create({ ...link.mark.attrs, href: next }))
+          }
+        }
+        return tr.docChanged ? tr : null
+      },
+    }),
+  ],
+})
+
+/** Each link of a document with its words, also where bold or italics cut it into pieces. */
+function linksIn(doc: EditorNode, type: MarkType) {
+  const links: { mark: Mark; words: string; from: number; to: number }[] = []
+  doc.descendants((node, pos) => {
+    const mark = node.isText && type.isInSet(node.marks)
+    if (!mark) return
+    const last = links.at(-1)
+    if (last && last.to === pos && last.mark.eq(mark)) {
+      last.words += node.text
+      last.to += node.nodeSize
+    } else links.push({ mark, words: node.text!, from: pos, to: pos + node.nodeSize })
+  })
+  return links
+}
+
+/** When an item leaves a numbered list, those below it count on from those above it. */
+const KeepCounting = Extension.create({
+  name: 'keepCounting',
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      appendTransaction: (transactions, { doc: before }, { doc, tr }) => {
+        if (!transactions.some((transaction) => transaction.docChanged) || transactions.some(isHistoryTransaction)) return null
+        // For each item that was not the first of its numbered list: the number of that list, and the items above it.
+        const were = new Map<EditorNode, { above: readonly EditorNode[] }>()
+        before.descendants((list) => {
+          if (list.type.name !== 'orderedList') return
+          list.forEach((item, _, i) => void (i && were.set(item, { above: list.children.slice(0, i) })))
+        })
+        const lists: { parent: EditorNode | null; start: number; items: readonly EditorNode[] }[] = []
+        doc.descendants((list, pos, parent) => {
+          if (list.type.name !== 'orderedList') return
+          let { start } = list.attrs
+          const was = were.get(list.firstChild!)
+          if (was) {
+            // The nearest list before this one that has some of those items. A copy of a list has them too.
+            const above = lists.findLast((l) => l.parent === parent && l.items.some((item) => was.above.includes(item)))
+            if (above) start = above.start + above.items.length
+            if (start !== list.attrs.start) tr.setNodeAttribute(pos, 'start', start)
+          }
+          lists.push({ parent, start, items: list.children })
+        })
+        return tr.docChanged ? tr : null
+      },
+    }),
+  ],
+})
+
 /** The number of the block in the file that a node was made from. */
 const BlockNumber = Extension.create({
   name: 'blockNumber',
@@ -365,6 +464,8 @@ export const markdownExtensions = [
   SourceBlock,
   KeepSource,
   MoveBlock,
+  AddressWords,
+  KeepCounting,
   BlockNumber,
   Extension.create({ name: 'blockLooks', addProseMirrorPlugins: () => [barAtCaret, codeColours] }),
 ]
