@@ -22,7 +22,9 @@ use polvo::workflows::{
 use rusqlite::Connection;
 use sandcrab_workflow::{Engine, RunFilter, RunRecord, RunState};
 use serde_json::{Value, json};
-use support::{Fixture, connect_echo, install_echo, signature, signed_request, wait_until};
+use support::{
+    Fixture, connect_echo, hmac_sha256, install_echo, signature, signed_request, wait_until,
+};
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
 
@@ -256,6 +258,42 @@ async fn a_message_gets_its_run_once_and_the_next_one_goes_on_in_its_chat() {
         )
         .unwrap();
     assert_eq!(kept, 0);
+}
+
+/// A service that signs the body alone signs no time: its repeats are known by the signature, and
+/// by the `id` of the event when the body differs.
+#[tokio::test]
+async fn an_event_signed_by_its_body_alone_starts_its_run_once() {
+    let slack = Slack::new(5).await;
+    let file = (slack.fx.services.data_dir).join("extensions/slack/extension.yaml");
+    let manifest = std::fs::read_to_string(&file).unwrap().replace(
+        "signing: slack-v0",
+        "signing: hmac-sha256, signature_header: x-cal-signature-256",
+    );
+    std::fs::write(&file, manifest).unwrap();
+    let send = async |event: &Value| {
+        let body = event.to_string();
+        let request = http::Request::post(&slack.path)
+            .header("host", "127.0.0.1:4141")
+            .header("x-cal-signature-256", hmac_sha256(SECRET, body.as_bytes()))
+            .body(Body::from(body))
+            .unwrap();
+        let answer = slack.fx.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+    };
+    slack.dispatch();
+
+    let first = event("E1", "C1:17", "U1");
+    send(&first).await;
+    slack.all_done(1).await;
+    // The same request, when its event is long done: nothing new is saved.
+    send(&first).await;
+    let mut retried = first.clone();
+    retried["text"] = json!("The same event in another body");
+    send(&retried).await;
+    send(&event("E2", "C1:17", "U1")).await;
+    slack.all_done(3).await;
+    assert_eq!(slack.started(), ["answer E1", "answer E2"]);
 }
 
 #[tokio::test]

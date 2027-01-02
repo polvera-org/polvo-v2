@@ -108,7 +108,8 @@ export const blockChoices: BlockKind[] = [
     // Above the empty line, where the caret stays. The command of tiptap selects a table that comes next.
     turn: (chain) =>
       toEmptyLine(chain)
-        .setParagraph()
+        // On a line that is text already, tiptap would take it out of its list.
+        .command(({ state, commands }) => state.selection.$from.parent.type.name === 'paragraph' || commands.setParagraph())
         .command(({ state, commands }) =>
           commands.insertContentAt(state.selection.$from.before(), { type: 'horizontalRule' }, { updateSelection: false }),
         ),

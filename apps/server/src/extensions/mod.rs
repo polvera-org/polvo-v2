@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
+use http::HeaderName;
 use serde::Deserialize;
 
 use crate::types::{ActionName, EventName, ExtensionId};
@@ -79,7 +80,7 @@ impl Manifest {
 
 /// How Polvo checks signed webhooks for an extension.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "WebhookKeys")]
 pub struct WebhookConfig {
     /// The signature scheme that Polvo checks in the core.
     pub signing: WebhookSigning,
@@ -87,12 +88,61 @@ pub struct WebhookConfig {
     pub secret: String,
 }
 
-/// A webhook signature scheme that Polvo checks in the core.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+/// A webhook signature scheme that Polvo checks in the core. A manifest says at most where the
+/// signature is: what is signed, and how it is written, is part of the scheme.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WebhookSigning {
     /// Slack Events API v0: HMAC-SHA256 over `v0:<timestamp>:<raw body>`, within five minutes.
+    SlackV0,
+    /// HMAC-SHA256 over the raw body, as hex, with or without `sha256=` before it. No time is
+    /// signed, so a request never gets too old.
+    HmacSha256 { signature_header: HeaderName },
+}
+
+/// `webhook` as it is written in the manifest.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WebhookKeys {
+    signing: SigningKey,
+    signature_header: Option<String>,
+    secret: String,
+}
+
+#[derive(Deserialize)]
+enum SigningKey {
     #[serde(rename = "slack-v0")]
     SlackV0,
+    #[serde(rename = "hmac-sha256")]
+    HmacSha256,
+}
+
+impl TryFrom<WebhookKeys> for WebhookConfig {
+    type Error = anyhow::Error;
+
+    fn try_from(keys: WebhookKeys) -> Result<Self> {
+        let signing = match (keys.signing, keys.signature_header) {
+            (SigningKey::SlackV0, None) => WebhookSigning::SlackV0,
+            (SigningKey::SlackV0, Some(_)) => {
+                bail!("`webhook.signature_header` is not for `slack-v0`, which has its own headers")
+            }
+            (SigningKey::HmacSha256, Some(name)) => WebhookSigning::HmacSha256 {
+                signature_header: header_name("webhook.signature_header", &name)?,
+            },
+            (SigningKey::HmacSha256, None) => bail!(
+                "`webhook.signature_header` is needed with `hmac-sha256`: the header that holds the signature"
+            ),
+        };
+        Ok(Self {
+            signing,
+            secret: keys.secret,
+        })
+    }
+}
+
+/// A header that the manifest names under `key`. In lowercase, as `receive` gets it.
+fn header_name(key: &str, name: &str) -> Result<HeaderName> {
+    HeaderName::from_lowercase(name.as_bytes())
+        .map_err(|_| anyhow!("`{key}`: `{name}` is not the name of a header in lowercase"))
 }
 
 #[derive(Debug, Deserialize)]

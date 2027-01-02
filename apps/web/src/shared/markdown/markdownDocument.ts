@@ -75,6 +75,9 @@ export function saveMarkdown(doc: EditorNode, { blocks, gaps }: OpenedMarkdown, 
     if (!next.text) continue
     if (!last) text = blocks.length ? gaps[0] : ''
     else {
+      const end = fenceEnd(last.text)
+      text += end
+      last.text += end
       const neighbours = block !== null && last.block === block - 1
       const gap = neighbours ? gaps[block] : '\n\n'
       if ((neighbours && last.clean && clean) || apart(last, gap, next)) text += gap
@@ -113,22 +116,46 @@ function written(node: EditorNode, original?: { node: EditorNode; text: string }
   return text
 }
 
+/** What closes a code fence that was never closed, and would take in all that comes to stand below it. */
+function fenceEnd(block: string): string {
+  const fence = /^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,})/.exec(block.split('\n', 1)[0])?.[1]
+  if (!fence) return ''
+  const closes = new RegExp(`^ {0,3}${fence}${fence[0]}*[ \\t]*$`)
+  if (block.split('\n').slice(1).some((line) => closes.test(line))) return ''
+  return block.endsWith('\n') ? fence : `\n${fence}`
+}
+
 /** Whether two blocks are still two, and the same, when `gap` stands between them. */
 function apart(a: Written, gap: string, b: Written): boolean {
   // Only a list takes in what follows after an empty line.
-  if (/\n[ \t]*\n/.test(gap) && !(/List$/.test(a.type) && (/List$/.test(b.type) || /^[ \t]/.test(b.text)))) return true
+  const list = /List$|^sourceBlock$/
+  if (/\n[ \t]*\n/.test(gap) && !(list.test(a.type) && (list.test(b.type) || /^[ \t]/.test(b.text)))) return true
   return sameTree(treeOf(a.text + gap + b.text).children, [...treeOf(a.text).children, ...treeOf(b.text).children])
 }
 
 /** The text of a block that the list above it would take in: without its indent, or with another marker. */
 function besideList(node: EditorNode, above: string): string {
   if (node.type.name === 'sourceBlock') {
-    const source = codeText(node)
+    let source = codeText(node)
     const indent = /^ {0,3}(?! )/.exec(source)?.[0].length ?? 0
-    return source.replace(new RegExp(`^ {0,${indent}}`, 'gm'), '')
+    source = source.replace(new RegExp(`^ {0,${indent}}`, 'gm'), '')
+    const [list] = treeOf(source).children
+    if (list?.type !== 'list') return source
+    const marker = otherMarker(!!list.ordered, above)
+    // Each item has its own sign, and only that changes.
+    for (const item of list.children) {
+      const at = item.position!.start.offset!
+      const sign = at + /^\d*/.exec(source.slice(at))![0].length
+      source = source.slice(0, sign) + marker + source.slice(sign + 1)
+    }
+    return source
   }
   const json = node.toJSON()
   if (!/List$/.test(node.type.name)) return writeBlock(json)
-  const marker = node.type.name === 'orderedList' ? (/^\s*\d+\)/.test(above) ? '.' : ')') : /^\s*-/.test(above) ? '*' : '-'
+  const marker = otherMarker(node.type.name === 'orderedList', above)
   return writeBlock({ ...json, attrs: { ...json.attrs, marker } })
 }
+
+/** A sign for a list that the list `above` does not take in. */
+const otherMarker = (ordered: boolean, above: string) =>
+  ordered ? (/^\s*\d+\)/.test(above) ? '.' : ')') : /^\s*-/.test(above) ? '*' : '-'
