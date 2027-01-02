@@ -4,7 +4,7 @@ use axum::extract::State;
 use crate::config::subq_api_key;
 use crate::http::helpers::blocking;
 use crate::http::{ApiResult, AppState};
-use crate::sandbox::{SANDBOX_TEMPLATE, SandcrabInstall};
+use crate::sandbox::{NO_CRABD, SANDBOX_TEMPLATE, SandcrabInstall};
 use crate::types::{API_VERSION, HealthPrerequisites, HealthResponse, PrereqStatus, Prerequisite};
 
 pub(super) async fn health_handler(State(state): State<AppState>) -> ApiResult<HealthResponse> {
@@ -117,8 +117,7 @@ fn probe_runtime_prerequisites(
         },
         None => Prerequisite {
             status: PrereqStatus::Missing,
-            hint: "crabd not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd"
-                .to_string(),
+            hint: NO_CRABD.to_string(),
         },
     };
 

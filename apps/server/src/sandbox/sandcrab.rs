@@ -22,8 +22,10 @@ use crate::config;
 const START_AGAIN_AFTER: Duration = Duration::from_secs(5);
 /// What Polvo and a program in the sandbox can have on its way on an answered port.
 const ANSWERED_BUFFER: usize = 64 * 1024;
-const NO_CRABD: &str =
-    "crabd binary not found; set SANDCRAB_CRABD or install ~/.sandcrab/dist/current/crabd";
+/// Names the variables and not what they hold: whoever asks for the health of the server reads it.
+pub(crate) const NO_CRABD: &str = "crabd not found at $SANDCRAB_CRABD, \
+    $SANDCRAB_HOME/dist/current/crabd or ~/.sandcrab/dist/current/crabd; install Sandcrab, or set \
+    one of the two variables";
 
 /// Starts a sandbox. Dropping `sandcrab` removes the sandboxes it started.
 #[derive(Debug)]
@@ -106,6 +108,14 @@ where
     start().await
 }
 
+/// The variable goes first, as in Sandcrab's own program, then the releases that its installer put
+/// in `homes`.
+fn find_crabd(variable: Option<PathBuf>, homes: [Option<PathBuf>; 2]) -> Option<PathBuf> {
+    let installed = homes.into_iter().flatten();
+    let installed = installed.map(|home| home.join("dist/current/crabd"));
+    (variable.into_iter().chain(installed)).find(|path| path.is_file())
+}
+
 /// The Sandcrab of this machine. Every sandbox of Polvo starts here.
 #[derive(Debug, Clone, Default)]
 pub struct SandcrabInstall {
@@ -115,20 +125,14 @@ pub struct SandcrabInstall {
 }
 
 impl SandcrabInstall {
-    /// Finds it in `$SANDCRAB_CRABD` and `$SANDCRAB_HOME`, or in `~/.sandcrab`.
+    /// Finds it in `$SANDCRAB_CRABD` and `$SANDCRAB_HOME`, or in `~/.sandcrab`. [`NO_CRABD`] names
+    /// the places of `crabd`.
     pub fn detect() -> Self {
         let user = std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".sandcrab"));
         let home = config::sandcrab_home().or_else(|| user.clone());
         let folder = |name| Some(home.as_ref()?.join(name)).filter(|dir| dir.is_dir());
-        let crabd_path = [
-            config::sandcrab_crabd(),
-            user.map(|user| user.join("dist/current/crabd")),
-        ]
-        .into_iter()
-        .flatten()
-        .find(|path| path.is_file());
         Self {
-            crabd_path,
+            crabd_path: find_crabd(config::sandcrab_crabd(), [home.clone(), user]),
             templates_dir: folder("templates"),
             template_pins_dir: folder("template-pins"),
         }
@@ -254,9 +258,27 @@ impl SandcrabInstall {
 mod tests {
     use std::cell::Cell;
 
-    use super::{START_AGAIN_AFTER, SandboxError, start_twice};
+    use super::{START_AGAIN_AFTER, SandboxError, find_crabd, start_twice};
     use tokio::sync::watch;
     use tokio::time::Instant;
+
+    #[test]
+    fn crabd_is_the_one_of_the_variable_then_of_sandcrab_home_then_of_the_users_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, user) = (tmp.path().join("home"), tmp.path().join("user"));
+        let of = |folder: &std::path::Path| folder.join("dist/current/crabd");
+        let variable = tmp.path().join("crabd");
+        let find = || {
+            let homes = [Some(home.clone()), Some(user.clone())];
+            find_crabd(Some(variable.clone()), homes)
+        };
+        assert_eq!(find(), None);
+        for path in [of(&user), of(&home), variable.clone()] {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            assert_eq!(find(), Some(path));
+        }
+    }
 
     fn docker_is_down() -> SandboxError {
         SandboxError::Unavailable("Docker is down".to_string())

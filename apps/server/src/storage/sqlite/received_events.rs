@@ -40,26 +40,25 @@ impl Storage {
         Ok(added == 1)
     }
 
-    /// The oldest request after `last` that `receive` has not read yet.
-    pub fn next_unread_request(&self, last: ReceivedEventId) -> Result<Option<SavedRequest>> {
+    /// The oldest request of each connection that `receive` has not read yet.
+    pub fn first_unread_requests(&self) -> Result<Vec<SavedRequest>> {
         let conn = self.reads.lock().expect("sqlite mutex poisoned");
-        let request = conn
-            .query_row(
-                "SELECT id, space_id, extension_id, headers_json, body FROM received_events
-                 WHERE state = 'received' AND id > ?1 ORDER BY id LIMIT 1",
-                [last.0],
-                |row| {
-                    Ok(SavedRequest {
-                        id: ReceivedEventId(row.get(0)?),
-                        space_id: row.get(1)?,
-                        extension_id: row.get(2)?,
-                        headers_json: row.get(3)?,
-                        body: row.get(4)?,
-                    })
-                },
-            )
-            .optional()?;
-        Ok(request)
+        let mut stmt = conn.prepare(
+            "SELECT id, space_id, extension_id, headers_json, body FROM received_events
+             WHERE id IN (SELECT MIN(id) FROM received_events WHERE state = 'received'
+                          GROUP BY space_id, extension_id)
+             ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(SavedRequest {
+                id: ReceivedEventId(row.get(0)?),
+                space_id: row.get(1)?,
+                extension_id: row.get(2)?,
+                headers_json: row.get(3)?,
+                body: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Notes the service's id of the event in a request. False when another request brought the
