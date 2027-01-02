@@ -434,6 +434,33 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
     expect((await api('GET', `/${space}`)).agents[0].role).toBe('Lead')
   })
 
+  test('Cancel after a save that was not read back keeps what was saved, to type on', async () => {
+    await start({})
+    const personality = page.getByRole('textbox', { name: 'Personality' })
+    const typeOn = async (text: string) => {
+      await personality.click()
+      await page.keyboard.press('Control+End')
+      await page.keyboard.type(text)
+    }
+    await role().fill('Captain')
+    await typeOn(' Be brief.')
+    const { answerAgain } = await saveWithoutReadBack()
+    // Typed after the save, and taken back: what was saved is still there.
+    await role().fill('Pilot')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(role()).toHaveValue('Captain')
+    await expect(personality).toContainText('Be brief.')
+    await expect(unsavedChanges()).toHaveCount(0)
+    await typeOn(' Be kind.')
+    await answerAgain()
+    await tryAgain().click()
+    await expect(notLoaded()).toHaveCount(0)
+    await save(page)
+    const [main] = (await api('GET', `/${space}`)).agents
+    expect(main.role).toBe('Captain')
+    expect(main.soul).toMatch(/Be brief\..*Be kind\./s)
+  })
+
   test('a field that was saved is not unsaved again after the editor was left', async () => {
     await start({})
     await role().fill('Captain')
