@@ -289,9 +289,10 @@ const AddressWords = Extension.create({
   name: 'addressWords',
   addProseMirrorPlugins: () => [
     new Plugin({
-      // Redo gives a document back as it was. Autolink would add to it.
+      // Undo and Redo give a document back as it was. Autolink would add to it. Tiptap would clear its
+      // blocks if everything was selected and it has no text, and Undo could not go back past that.
       filterTransaction: (tr) => {
-        if (isHistoryTransaction(tr)) tr.setMeta('preventAutolink', true)
+        if (isHistoryTransaction(tr)) tr.setMeta('preventAutolink', true).setMeta('preventClearDocument', true)
         return true
       },
       appendTransaction: (transactions, { doc: before }, { doc, tr, schema }) => {

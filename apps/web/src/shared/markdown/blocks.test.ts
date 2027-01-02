@@ -455,6 +455,39 @@ describe('undo and redo give back what was there', () => {
   })
 })
 
+// With everything selected, Tiptap clears the blocks of a document that a change left without text.
+describe('with everything selected, in a document without text', () => {
+  const selectAll = ({ editor }: ReturnType<typeof edit>) =>
+    editor.commands.setTextSelection({ from: 0, to: editor.state.doc.content.size })
+
+  it('Undo goes on back to the deleted text', () => {
+    const edited = edit('keep me\n')
+    const { editor, do: apply, save } = edited
+    apply((tr) => deleteBlock(tr, 0))
+    editor.commands.toggleTaskList()
+    apply((tr) => duplicateBlock(tr, 0))
+    selectAll(edited)
+    undo(editor.state, editor.view.dispatch)
+    while (undo(editor.state, editor.view.dispatch));
+    expect(save()).toBe('keep me\n')
+  })
+
+  it('Redo gives the document back as it was, and Undo still works', () => {
+    const edited = edit('keep me\n')
+    const { editor, do: apply, save } = edited
+    apply((tr) => deleteBlock(tr, 0))
+    editor.commands.toggleTaskList()
+    apply((tr) => duplicateBlock(tr, 0))
+    const made = editor.getJSON()
+    undo(editor.state, editor.view.dispatch)
+    selectAll(edited)
+    redo(editor.state, editor.view.dispatch)
+    expect(editor.getJSON()).toEqual(made)
+    while (undo(editor.state, editor.view.dispatch));
+    expect(save()).toBe('keep me\n')
+  })
+})
+
 describe('an item put under the one above it', () => {
   it.each([
     ['1. aa\n2. bb\n3. cc\n4. dd\n', '1. aa\n2. bb\n   1. cc\n3. dd\n'],
