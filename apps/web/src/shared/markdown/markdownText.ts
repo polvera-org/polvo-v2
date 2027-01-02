@@ -113,8 +113,12 @@ export function writeBlock(node: JSONContent, original?: { node: EditorNode; tex
   return safe
 }
 
-/** A loose `**` before an address can pair up with a sign inside it, but only for tiptap. */
-const opensAgain = (text: string) => !/:\/\/|@|www\./i.test(text) || !!readBlock(text, treeOf(text).children[0])
+/**
+ * Tiptap reads some texts otherwise than the preview: a loose `**` before an address can pair up with a sign inside
+ * it, and code in a list that is indented in the style of its file can end the list.
+ */
+const opensAgain = (text: string) =>
+  !/:\/\/|@|www\.|\n[ \t]+(?:```|~~~)/i.test(text) || !!readBlock(text, treeOf(text).children[0])
 
 const lineBreak = /(\n[\s>]*)/
 const spaces = /([ \t]+)/
