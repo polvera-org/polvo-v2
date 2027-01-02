@@ -37,7 +37,7 @@ Every setting of the server is in `apps/server/src/config.rs`, and `cargo run -p
 - A model account in Settings → Credentials, or `SUBQ_API_KEY` in the environment
 - Optional wiki semantic search: install it from Settings › Space › Wiki search. Full-text search works without it.
 
-`crabd` is detected from `SANDCRAB_CRABD` or `~/.sandcrab/dist/current/crabd`. Template directories default to `$SANDCRAB_HOME` or `~/.sandcrab`. Every sandbox runs on Docker.
+`crabd` is detected from `SANDCRAB_CRABD`, `$SANDCRAB_HOME/dist/current/crabd` or `~/.sandcrab/dist/current/crabd`, in this order. Template directories default to `$SANDCRAB_HOME` or `~/.sandcrab`. Every sandbox runs on Docker.
 
 Data lives outside the Git space, in the platform Polvo data directory unless you pass `--data-dir`. Spaces themselves are ordinary local Git repositories.
 

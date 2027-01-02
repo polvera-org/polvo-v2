@@ -19,8 +19,8 @@ Only as environment variables:
   SUBQ_API_KEY             SubQ key for agents without a model account
   POLVO_SANDBOX_CPUS       The most CPUs that one sandbox can use [default: 3]
   POLVO_SANDBOX_MEMORY_GB  The most memory that one sandbox can use [default: 4]
-  SANDCRAB_HOME            Sandcrab's templates, if not in ~/.sandcrab
-  SANDCRAB_CRABD           Sandcrab's crabd program, if not in ~/.sandcrab
+  SANDCRAB_HOME            Sandcrab's folder, if not ~/.sandcrab
+  SANDCRAB_CRABD           Sandcrab's crabd program, if not in that folder
   RUST_LOG                 What to log [default: info]
 
 All environment variables can also be lines in the file .env of the data directory.";
@@ -190,11 +190,17 @@ fn limit(name: &str, value: Option<OsString>, default: u32) -> Result<u32> {
 }
 
 pub fn sandcrab_home() -> Option<PathBuf> {
-    std::env::var_os("SANDCRAB_HOME").map(PathBuf::from)
+    set_path("SANDCRAB_HOME")
 }
 
 pub fn sandcrab_crabd() -> Option<PathBuf> {
-    std::env::var_os("SANDCRAB_CRABD").map(PathBuf::from)
+    set_path("SANDCRAB_CRABD")
+}
+
+/// An empty variable counts as not set, as in Sandcrab.
+fn set_path(variable: &str) -> Option<PathBuf> {
+    let value = std::env::var_os(variable).filter(|value| !value.is_empty());
+    value.map(PathBuf::from)
 }
 
 /// For tests: a command that takes the place of Claude Code and Antigravity, without a sandbox.
