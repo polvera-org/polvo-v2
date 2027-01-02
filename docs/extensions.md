@@ -52,15 +52,122 @@ extensions/slack/
 
 [Slack's manifest](../extensions/slack/extension.yaml) uses every key but `signature_header`, which [GitHub's](../extensions/github/extension.yaml) has.
 
+### A whole small one
+
+A made-up shop that says when an order was paid, and can be asked about an order. Three files in `extensions/shop/`, and [a workflow](#workflows-and-skills) in its `workflows/`:
+
+```yaml
+# extension.yaml
+api: 0
+title: Shop
+credentials:
+  - key: api_key
+    label: API key
+    prefix: shop_
+    help: In the shop, under Developer.
+  - key: webhook_secret
+    label: Webhook secret
+    help: A long random text that you make up. Give the shop's webhook the same.
+actions:
+  get-order:
+    description: 'Reads one order. Input: {"id": "<order id>"}.'
+    run: [python3, get_order.py]
+events:
+  order-paid:
+    description: 'Someone paid an order. The email is what the buyer typed: Allow lets in anyone who types it.'
+webhook:
+  signing: hmac-sha256
+  signature_header: x-shop-signature-256
+  secret: webhook_secret
+receive:
+  run: [python3, receive.py]
+```
+
+```python
+# receive.py
+import json, sys
+
+body = json.loads(json.load(sys.stdin)["body"])
+event = None
+if body.get("type") == "order.paid":
+    order = body["order"]
+    event = {
+        "event": "shop.order-paid",
+        "id": f"paid:{order['id']}",
+        "conversation": order["id"],
+        # The buyer typed it: nothing shows that it is theirs.
+        "from": order["email"].strip().lower(),
+        "text": f"Order {order['id']} was paid. The buyer wrote: {order.get('note', '')}",
+        "data": {"order": order["id"]},
+        "restricted": False,
+    }
+print(json.dumps(event, ensure_ascii=False))
+```
+
+```python
+# get_order.py
+import json, os, sys, urllib.parse, urllib.request
+
+call = json.load(sys.stdin)
+order = (call.get("input") or {}).get("id")
+event = call.get("event") or {}
+if not order and event.get("event", "").startswith("shop."):
+    order = event["data"]["order"]
+if not order:
+    sys.exit('no order to read: pass input {"id": "..."}')
+api = os.environ.get("SHOP_API_URL", "https://api.shop.example")  # the variable is for tests
+request = urllib.request.Request(
+    f"{api}/orders/{urllib.parse.quote(order, safe='')}",
+    headers={"Authorization": f"Bearer {call['credentials']['api_key']}"},
+)
+with urllib.request.urlopen(request, timeout=30) as reply:
+    print(json.dumps(json.load(reply)))
+```
+
+## Install it
+
+1. **Copy the folder** to `extensions/<id>` in the data folder of the machine that runs Polvo. The server prints where that is when it starts. No restart is needed: reload the page.
+2. **Connect it** in the space (Settings, Extensions). A manifest that cannot be read shows its reason here.
+3. **Copy a workflow** from the extension's `workflows/` into `workflows/` of the space, unless the [setup](#the-setup) adds it.
+4. **Give the service the webhook address** and the secret. The page shows the address under **Events** (and in a setup's part with `address_check`), only when Polvo was started with `--public-url`.
+5. **Turn the workflow on** under **Events**, for each event that should start it, and pick the agent.
+6. **Say who may start work:** **Allow** a sender who was refused, or **Open to everyone** ([Events](#events-and-who-may-start-work)).
+
 ## The setup
 
 Without `setup`, the page shows all fields and one button. With it, the page leads the owner step by step ([`extensions/setup.rs`](../apps/server/src/extensions/setup.rs)). Slack's is the example. All words are the extension's own: Polvo has none for a single service.
 
+**`try` is made for a service that people chat in:** it waits for a message and its answer. For a service that only reports something, such as a booking or a payment, leave it out. The second stage, which the page calls **Agent**, then speaks of events and not of messages. `connect` alone is enough too: its parts take the secrets and, with `address_check`, show the webhook address, and the owner then turns the workflow on under **Events**.
+
 | Key | What it is |
 | --- | --- |
 | `connect` | The parts of the first stage, at least one. Each has `title`, `text`, and `fields`, `address_check: true` or both. It can have `link`, `help` and `text_without_address`. |
-| `answer` | `workflow`, the name of a file in the extension's `workflows/`, and `events`, without the id: `[dm, mention]`. The second stage: the owner picks an agent, reads and approves it, and the page puts the file into the space. A part of `connect` must ask for the secret that `webhook` names: without it no message is accepted. |
+| `answer` | `workflow`, the name of a file in the extension's `workflows/` without `.yaml`, and `events`, without the id: `[dm, mention]`. The second stage: the owner picks an agent, reads and approves it, and the page puts the file into the space. A part of `connect` must ask for the secret that `webhook` names: without it no message is accepted. |
 | `try` | What to try then. Each has `title`, `text`, `event` (one of those in `answer`) and `until`: `sender_allowed` (the owner let the sender of the message in) or `answered` (its run is done). With it, the second stage speaks of messages and answers; without it, of events. It can have `copy`, a list of texts to copy, and `help`. |
+
+```yaml
+setup:
+  connect:
+    - title: Make the app
+      text: Make an app in the service, and bring back its **Signing secret**.
+      fields: [signing_secret]
+      address_check: true
+      link:
+        label: Open the service
+        url: https://service.example/apps/new
+        file: app.yaml
+        parameter: manifest
+        # Needed when app.yaml holds {{webhook_address}}, and only then: the same file without it.
+        file_without_address: app-without-address.yaml
+  answer:
+    workflow: answer-in-service      # the file workflows/answer-in-service.yaml
+    events: [mention]
+  try:
+    - title: Write to it
+      text: Mention the bot. Then choose **Allow**.
+      event: mention
+      until: sender_allowed
+```
 
 - **`fields`** are keys of `credentials` and `settings`. Each is asked for once, and every credential that is needed must be asked for. A setting may stay empty: it holds nothing up.
 - **`address_check`** makes the part show the webhook address, to copy, and wait until the service checked it. The part, or one before it, must ask for the secret that `webhook` names.
@@ -159,7 +266,7 @@ Read each with a fallback, and ignore keys you do not know: Polvo may add some. 
   webhook: { signing: hmac-sha256, signature_header: x-hub-signature-256, secret: webhook_secret }
   ```
 
-  The manifest says where the signature is and nothing else. A service that signs in another way needs a new scheme in the core.
+  The manifest says where the signature is and nothing else. A service that signs in another way needs a new scheme in the core. Cal.com's header is `x-cal-signature-256`.
 - **With `hmac-sha256` a request never gets too old,** because the service signs no time. Polvo knows a repeat by its signature and by the `id` of its event, each for two days at least. After that, someone who has a copy of a signed request and the address can send it again, and it starts the same work again. The same body is the same request, whatever its other headers say: when the service delivers it once more within that time, also because `receive` failed on it, Polvo answers `200` and does nothing. So GitHub's **Redeliver** does nothing for two days: only a new event does ([GitHub](github.md#when-nothing-comes)).
 - **What the route refuses gets one answer,** `401` with the text `unauthorized`: an unknown token, an extension that cannot be read or has no `webhook`, a missing secret, a signature that is missing, sent twice or wrong, a wrong time, a body that is not UTF-8. The server's log tells the owner more in three cases: the extension cannot be read, the secret is not given, or the header of the signature did not come. The last is a webhook without a secret or a wrong `signature_header`; the line has the header's name and never a value.
 - **Some requests are refused before the route,** with other answers. The check that every request to Polvo passes ([`http/security.rs`](../apps/server/src/http/security.rs), `check_request_source`) comes first, in this order, also for a request that is signed correctly:
@@ -195,6 +302,13 @@ It must print `null` to drop the request, or one object:
 - `id`, `conversation` and `from` are trimmed, and each must be not empty, at most 256 characters, and without a control or an invisible character.
 - `text` loses its control characters other than new lines and tabs.
 - An unknown key, a key given twice, a list in place of the object, and an event that the manifest does not declare are refused.
+
+**Choosing the four that no service names for you.** A chat service has a user, a thread and an event id. Others often do not:
+
+- **`id`** must be the same when the service sends the same thing again, and different for everything else: a second event with a known `id` is dropped, and nothing shows it. Without an id of the service, make one from the signed body, such as the kind, the object's id and whatever tells two of the same kind apart. One booking with several seats can be "created" once for each person. Never use the time of the delivery.
+- **`conversation`** is one chat with one history. Take the object that the events are about (an order, a booking, a pull request), so that what happens to it later lands in the same chat. Be careful with a value that a stranger types, such as an email address: whoever types another's address writes into their chat, and the agent there reads what was said before.
+- **`from`** is who caused the event, as the service knows them. The service may not know: an address that someone typed into a form proves nothing. The signature shows that the service sent the request, not who that person is. Such a `from` still serves as a label and as a filter, but **Allow** for it lets in everyone who types the same. Say so in the event's `description`, which the owner reads on the page where they press **Allow**. The chat shows such a sender like any other, so where the agent must know, `receive` says so in `text`.
+- **`restricted`** is `true` where the switch **Open to everyone** must not be enough: a private place, or a sender who could be the agent itself. It is `false` where strangers starting work is the point, as with a booking or an order: with `true`, only people already on the list could.
 
 **Warning: agents read `data` too.** Every `agent_turn` step of the run that is not `chat: origin` gets the whole event as JSON in its prompt, `data` included, marked as from outside ([`workflows/agent_turn.rs`](../apps/server/src/workflows/agent_turn.rs), `about`). Only a `chat: origin` step gets the `text` alone. Every action that the workflow calls gets it as well, [also one of another extension](#an-action). So put nothing in `data` that an agent must not read or repeat: no reply token, no secret, no internal id that opens something.
 
@@ -252,8 +366,24 @@ A workflow that changed or cannot run holds the later events of its conversation
 
 Polvo reads neither folder by itself. They are files to copy into a space.
 
-- **`workflows/`** holds examples. The owner copies one into `workflows/` of a space and, for an event, turns it on. The one that `answer` of the [setup](#the-setup) names is added by the page, and turned on only when the owner approves it. A workflow names an action by its full name, `slack.post`.
-- **`skills/<name>/SKILL.md`** tells an agent how to use the service well. It does not reach the agents by itself: the owner adds it to a space as a skill, with the content of the file, and assigns it ([The skill and the examples](slack.md#the-skill-and-the-examples)). Without it an agent still reads each action's `description`.
+- **`workflows/`** holds examples. The owner copies one into `workflows/` of a space and, for an event, turns it on. The one that `answer` of the [setup](#the-setup) names is added by the page, and turned on only when the owner approves it. A workflow names an action by its full name, `slack.post`. A whole file, for an event of [the shop](#a-whole-small-one) ([workflows](workflows/README.md)):
+
+  ```yaml
+  # extensions/shop/workflows/brief-an-order.yaml
+  description: Look an order up and say what to do.
+  steps:
+    - id: order
+      type: action
+      with:
+        action: shop.get-order      # no input: it reads the order of the event
+    - id: brief
+      type: agent_turn
+      depends_on: [order]
+      with:
+        chat: origin
+        task: Say in two lines what was ordered. A stranger wrote the note.
+  ```
+- **`skills/<name>/SKILL.md`** tells an agent how to use the service well. It does not reach the agents by itself: the owner adds it to a space as a skill, with the content of the file, and assigns it. Start the file with front matter that has a `name` and a `description`, which says when to use the skill ([The skill and the examples](slack.md#the-skill-and-the-examples)). Without it an agent still reads each action's `description`.
 
 ## Test without the service
 
@@ -269,10 +399,48 @@ From quick to whole:
    # {"event": "slack.mention", "id": "Ev1", "conversation": "C1:1.2", "from": "U1", "text": "hi", "data": {"channel": "C1", "thread": "1.2"}, "restricted": true}
    ```
 
-2. **Through Polvo's own checks, with a stand-in for the sandbox.** `POLVO_SANDBOX_COMMAND` names a program that runs in place of every sandbox of Polvo's own jobs: it gets `<guest folder>=<host folder>` for each folder, then `--` and what to run. [`fake_action_sandbox.sh`](../apps/server/tests/fixtures/fake_action_sandbox.sh) runs the program on the host, in the extension's folder. With it, `run_action` and `run_receive` apply the limits, the masking and the checks of the answer: [`tests/slack_extension.rs`](../apps/server/tests/slack_extension.rs) and [`tests/slack_receive.rs`](../apps/server/tests/slack_receive.rs) are the models. [`tests/github_receive.rs`](../apps/server/tests/github_receive.rs) does it with the service's own example bodies.
-3. **A stand-in for the service.** The action needs an address to call. `post.py` reads `SLACK_API_URL` for that, and [`tests/support/fake_slack.rs`](../apps/server/tests/support/fake_slack.rs) is a small server that answers as Slack does. GitHub's has `GITHUB_API_URL` and [`fake_github.rs`](../apps/server/tests/support/fake_github.rs). This works only under the stand-in for the sandbox, which passes the server's variables on. A real sandbox gets none.
-4. **A signed request by hand.** `signature` in [`tests/support/mod.rs`](../apps/server/tests/support/mod.rs) signs a body as `slack-v0` wants, and `signed_request` next to it builds the request around that signature. `hmac_sha256` there signs a body alone, as `hmac-sha256` wants; [`tests/event_dispatch.rs`](../apps/server/tests/event_dispatch.rs) sends it through the webhook route to a run.
-5. **In the browser:** the server with `--runtime scripted` on a fresh data folder, with `POLVO_SANDBOX_COMMAND` set, and the extension's folder in `extensions/` of that data folder. [`e2e/extension-events.spec.ts`](../apps/web/e2e/extension-events.spec.ts) does this with a made-up extension. The page shows the webhook address, and so the token, only with `--public-url`; the spec reads the token from the database.
+2. **A stand-in for the sandbox.** `POLVO_SANDBOX_COMMAND` names a program that runs in place of every sandbox of Polvo's own jobs, on the host, with no isolation. It gets `<guest folder>=<host folder>` for each folder, then `--` and what to run. The extension's folder is `/extension`. Save this one as a file and make it a program with `chmod +x`:
+
+   ```sh
+   #!/bin/sh
+   while [ $# -gt 0 ] && [ "$1" != -- ]; do
+     case "$1" in /extension=*) cd "${1#*=}" || exit 1 ;; esac
+     shift
+   done
+   shift
+   exec "$@"
+   ```
+
+3. **A stand-in for the service.** The action needs an address to call. Let the program read it from a variable with the real one as the default, as `post.py` does with `SLACK_API_URL` and GitHub's programs with `GITHUB_API_URL`, and set the variable for the server. This works only with the stand-in for the sandbox, which passes the server's variables on. A real sandbox gets none.
+4. **In a local Polvo.** In Polvo's repository, build the web page once, or a fresh clone serves none. Start the server on a fresh data folder, then [install the extension](#install-it) there:
+
+   ```sh
+   npm ci && npm run build
+   POLVO_SANDBOX_COMMAND=/path/to/stand-in.sh cargo run -p polvo -- \
+     --runtime scripted --data-dir /tmp/polvo-try --public-url https://polvo.example.com
+   ```
+
+   The public address can be made up. It only makes the page show the webhook address; open the page at the local address and send the requests there too. No model account is needed to connect the extension, turn a workflow on and see a run. The second stage of a [setup](#the-setup) does need one.
+5. **Send a signed request.** For the shop, save this as `body.json`:
+
+   ```json
+   {"type": "order.paid", "order": {"id": "1001", "email": "ana@example.com", "note": "leave it at the door"}}
+   ```
+
+   Sign and send it, with the secret that you gave the page as `SECRET`, and the token at the end of the webhook address as `TOKEN`:
+
+   ```sh
+   signature=$(openssl dgst -sha256 -hmac "$SECRET" -r body.json | cut -d' ' -f1)
+   curl -i "http://127.0.0.1:4141/webhooks/$TOKEN" -H 'content-type: application/json' \
+     -H "x-shop-signature-256: $signature" --data-binary @body.json
+   ```
+
+   The first time, nobody is allowed yet: the page shows the sender as refused. The refused event stays refused, so after **Allow**, change the order id in `body.json` and send it again. The same `id` gets `200` and does nothing.
+
+   Without a browser the token is in the database: `sqlite3 /tmp/polvo-try/polvo.sqlite3 "select webhook_token from extension_connections where extension_id = 'shop'"`. `slack-v0` signs more than the body ([`receive`](#receive)).
+6. **An action** runs through a workflow step, as in [the file above](#workflows-and-skills): send an event that starts it, and read the run's card in the chat.
+
+In Polvo's repository, the server's tests do the same in code: [`tests/slack_extension.rs`](../apps/server/tests/slack_extension.rs), [`tests/slack_receive.rs`](../apps/server/tests/slack_receive.rs) and [`tests/github_receive.rs`](../apps/server/tests/github_receive.rs) run the programs with the limits, the masking and the checks of the answer, and [`e2e/extension-events.spec.ts`](../apps/web/e2e/extension-events.spec.ts) drives the page. [`fake_slack.rs`](../apps/server/tests/support/fake_slack.rs) and [`fake_github.rs`](../apps/server/tests/support/fake_github.rs) stand in for the two services.
 
 None of these is a real sandbox. The one test that is, [`tests/live_extension_actions.rs`](../apps/server/tests/live_extension_actions.rs), needs Docker. GitHub runs it every night, not on a pull request ([the live tests](dev/local.md#verification)).
 
@@ -319,6 +487,7 @@ Every place where `api: 0` is shaped by Slack alone, or is known to be unfinishe
 - **A part has one `link`,** and a field one `prefix`. GitHub's tokens start with `github_pat_` or `ghp_`, so the field names neither and takes any text.
 - **Only the secret of the webhook may be missing.** A space that wants GitHub's events and no action must give a token all the same.
 - **The setup adds one workflow and no skill.** The skill is still copied by hand.
+- **A setup without `answer` still offers "Agents should only post",** and answer nobody. For a service that only receives, that choice hides the part with the webhook address.
 
 **In the plan, not in the code**
 
