@@ -190,6 +190,10 @@ It must print `null` to drop the request, or one object:
 
 **When it fails** (an error, a refused answer, the time limit), the request is dropped, and the settings page shows the reason as the last error, in at most 400 characters. When it could not run at all, the request waits, with the later ones of its connection, and is tried again within a minute. That is when the sandbox did not start, and also when the extension cannot be read: a broken manifest, a folder that is gone, or no `receive` in it.
 
+**A delivery that the service sends again does not repair a failure** when its signature is the same, as with GitHub's **Redeliver**: the route knows the request for two days at least, answers `200`, and `receive` does not run. Only a new event of the service does ([GitHub](github.md#when-nothing-comes)).
+
+A kind of event that only a header names is not signed. [GitHub's `receive.py`](../extensions/github/receive.py) checks that the body fits the kind, and makes the event's `id` from the body and not from the header with the id of the delivery.
+
 [`receive.py`](../extensions/slack/receive.py) is 95 lines; [What is read of a message](slack.md#what-is-read-of-a-message) says what it makes of Slack's requests. Two of its lines come from the 64 KiB: it cuts the `text` at 60 KiB and leaves the rest for the other keys, since an answer over the limit fails and the event is lost. And it writes JSON as UTF-8 (`ensure_ascii=False`), because a `\u` escape takes six bytes of the limit for one character.
 
 ## Events and who may start work
