@@ -1,11 +1,9 @@
-//! The `receive.py` of the GitHub extension that comes with Polvo, by stdin. The bodies in
-//! `fixtures/github` are GitHub's own examples, from `payload-examples/api.github.com` of
-//! <https://github.com/octokit/webhooks> (MIT). The tests need `python3`.
+//! The `receive.py` of the GitHub extension that comes with Polvo, through `run_receive`. The
+//! bodies in `fixtures/github` are GitHub's own examples, from `payload-examples/api.github.com`
+//! of <https://github.com/octokit/webhooks> (MIT). The stand-in for the sandbox runs it on the
+//! host, so the tests need `python3`.
 
-use std::io::Write;
-use std::process::{Command, Stdio};
-
-use polvo::extensions::ReceivedEvent;
+use polvo::extensions::{ReceiveInput, ReceivedEvent, run_receive, write_built_in};
 use serde_json::{Value, json};
 
 const CHECK: &str = include_str!("fixtures/github/check_suite.completed.json");
@@ -23,40 +21,33 @@ fn with(example: &str, changes: &[(&str, Value)]) -> String {
     body.to_string()
 }
 
-/// What `receive.py` answers, or what it says when it fails.
-fn receive(headers: Value, body: &str) -> Result<Option<ReceivedEvent>, String> {
-    let mut program = Command::new("python3")
-        .arg("receive.py")
-        .current_dir(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../extensions/github"
-        ))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let request = json!({ "headers": headers, "body": body }).to_string();
-    let mut stdin = program.stdin.take().unwrap();
-    stdin.write_all(request.as_bytes()).unwrap();
-    drop(stdin);
-    let output = program.wait_with_output().unwrap();
-    if !output.status.success() {
-        return Err(String::from_utf8(output.stderr).unwrap());
-    }
-    assert!(output.stdout.len() <= 64 * 1024, "{}", output.stdout.len());
-    let event: Option<ReceivedEvent> = serde_json::from_slice(&output.stdout).unwrap();
-    Ok(event.map(|event| event.bounded().unwrap()))
+/// What Polvo makes of a body, or what the settings page says when it cannot be read.
+async fn receive(body: &str) -> Result<Option<ReceivedEvent>, String> {
+    let sandbox = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/fake_action_sandbox.sh"
+    );
+    // SAFETY: every test of this process sets the same value.
+    unsafe { std::env::set_var("POLVO_SANDBOX_COMMAND", sandbox) };
+    let tmp = tempfile::tempdir().unwrap();
+    write_built_in(tmp.path()).unwrap();
+    let input = ReceiveInput {
+        body: body.into(),
+        ..ReceiveInput::default()
+    };
+    run_receive(tmp.path(), &"github".parse().unwrap(), &input)
+        .await
+        .map_err(|err| err.to_string())
 }
 
-fn received(kind: &str, body: &str) -> Option<ReceivedEvent> {
-    receive(json!({ "x-github-event": kind }), body).unwrap()
+async fn received(body: &str) -> Option<ReceivedEvent> {
+    receive(body).await.unwrap()
 }
 
-#[test]
-fn a_finished_check_is_an_event_of_its_pull_request_and_always_restricted() {
+#[tokio::test]
+async fn a_finished_check_is_an_event_of_its_pull_request() {
     assert_eq!(
-        received("check_suite", CHECK).unwrap(),
+        received(CHECK).await.unwrap(),
         ReceivedEvent {
             event: "github.check-finished".parse().unwrap(),
             id: "check-finished:118578147:2019-05-15T15:21:14Z".into(),
@@ -82,23 +73,22 @@ fn a_finished_check_is_an_event_of_its_pull_request_and_always_restricted() {
             ("/check_suite/conclusion", json!("failure")),
         ],
     );
-    let failed = received("check_suite", &failed).unwrap();
+    let failed = received(&failed).await.unwrap();
     assert_eq!(failed.from, "10137");
     assert!(failed.text.contains("Codertocat/Hello-World: failure.\n"));
-    assert!(failed.restricted);
 }
 
-#[test]
-fn checks_that_run_again_are_another_event_of_the_same_conversation() {
-    let first = received("check_suite", CHECK).unwrap();
+#[tokio::test]
+async fn checks_that_run_again_are_another_event_of_the_same_conversation() {
+    let first = received(CHECK).await.unwrap();
     let later = ("/check_suite/updated_at", json!("2019-05-15T16:00:00Z"));
-    let again = received("check_suite", &with(CHECK, &[later])).unwrap();
+    let again = received(&with(CHECK, &[later])).await.unwrap();
     assert_ne!(again.id, first.id);
     assert_eq!(again.conversation, first.conversation);
 }
 
-#[test]
-fn a_finished_check_without_a_pull_request_of_this_repository_is_dropped() {
+#[tokio::test]
+async fn a_finished_check_without_a_pull_request_of_this_repository_is_dropped() {
     for (why, change) in [
         (
             "none, as for a fork or a push to main",
@@ -113,17 +103,13 @@ fn a_finished_check_without_a_pull_request_of_this_repository_is_dropped() {
             ("/check_suite/pull_requests/0/base/repo/id", json!(1)),
         ),
     ] {
-        assert_eq!(
-            received("check_suite", &with(CHECK, &[change])),
-            None,
-            "{why}"
-        );
+        assert_eq!(received(&with(CHECK, &[change])).await, None, "{why}");
     }
 }
 
-#[test]
-fn a_request_for_a_review_is_an_event() {
-    let event = received("pull_request", REVIEW).unwrap();
+#[tokio::test]
+async fn a_request_for_a_review_is_an_event() {
+    let event = received(REVIEW).await.unwrap();
     assert_eq!(
         event,
         ReceivedEvent {
@@ -136,7 +122,7 @@ fn a_request_for_a_review_is_an_event() {
                    https://github.com/Codertocat/Hello-World/pull/2"
                 .into(),
             data: json!({ "repository": "Codertocat/Hello-World", "number": 2 }),
-            restricted: false,
+            restricted: true,
         }
     );
 
@@ -144,15 +130,15 @@ fn a_request_for_a_review_is_an_event() {
     let mut team: Value = serde_json::from_str(REVIEW).unwrap();
     team.as_object_mut().unwrap().remove("requested_reviewer");
     team["requested_team"] = json!({ "id": 7, "name": "Justice League" });
-    let team = received("pull_request", &team.to_string()).unwrap();
+    let team = received(&team.to_string()).await.unwrap();
     assert!(team.text.starts_with("Codertocat asks Justice League to"));
     assert_ne!(team.id, event.id);
 }
 
-#[test]
-fn a_comment_is_an_event_of_its_issue_or_pull_request() {
+#[tokio::test]
+async fn a_comment_is_an_event_of_its_issue_or_pull_request() {
     assert_eq!(
-        received("issue_comment", COMMENT).unwrap(),
+        received(COMMENT).await.unwrap(),
         ReceivedEvent {
             event: "github.comment".parse().unwrap(),
             id: "comment:492700400".into(),
@@ -163,7 +149,7 @@ fn a_comment_is_an_event_of_its_issue_or_pull_request() {
                    You are totally right! I'll get this fixed right away."
                 .into(),
             data: json!({ "repository": "Codertocat/Hello-World", "number": 1 }),
-            restricted: false,
+            restricted: true,
         }
     );
 
@@ -175,106 +161,77 @@ fn a_comment_is_an_event_of_its_issue_or_pull_request() {
             ("/issue/pull_request", json!({ "url": "…/pulls/2" })),
         ],
     );
-    let on_pull = received("issue_comment", &on_pull).unwrap();
+    let on_pull = received(&on_pull).await.unwrap();
     assert!(on_pull.text.contains(" on pull request #2 of "));
-    let check = received("check_suite", CHECK).unwrap();
+    let check = received(CHECK).await.unwrap();
     assert_eq!(on_pull.conversation, check.conversation);
 }
 
-#[test]
-fn only_an_author_that_github_calls_a_collaborator_is_not_restricted() {
-    for (kind, example, written) in [
-        ("issue_comment", COMMENT, "/comment"),
-        ("pull_request", REVIEW, "/pull_request"),
-    ] {
-        let association = format!("{written}/author_association");
-        let is_restricted = |changes: &[(&str, Value)]| {
-            let event = received(kind, &with(example, changes)).unwrap();
-            event.restricted
-        };
-        for name in ["OWNER", "MEMBER", "COLLABORATOR"] {
-            assert!(!is_restricted(&[(&association, json!(name))]), "{name}");
+/// The account of an agent can be the owner of the repository, and no body says that it is an
+/// agent's. So "Open to everyone" must not let its comment start the next answer.
+#[tokio::test]
+async fn every_event_needs_the_allowlist_whoever_sends_it() {
+    for (example, written) in [(COMMENT, "/comment"), (REVIEW, "/pull_request")] {
+        for name in ["OWNER", "MEMBER", "COLLABORATOR", "NONE"] {
+            let association = format!("{written}/author_association");
+            let event = received(&with(example, &[(&association, json!(name))])).await;
+            assert!(event.unwrap().restricted, "{written} {name}");
         }
-        for name in [
-            "CONTRIBUTOR",
-            "FIRST_TIMER",
-            "FIRST_TIME_CONTRIBUTOR",
-            "MANNEQUIN",
-            "NONE",
-            "A_NEW_ONE",
-        ] {
-            assert!(is_restricted(&[(&association, json!(name))]), "{name}");
-        }
-        // Of a sender who did not write it, the body says nothing.
-        let other = json!({ "login": "octocat", "id": 5346, "type": "User" });
-        assert!(is_restricted(&[("/sender", other)]), "{kind}");
     }
 }
 
-#[test]
-fn a_long_comment_is_cut_and_says_so() {
+#[tokio::test]
+async fn a_long_comment_is_cut_and_says_so() {
     const CUT: &str = "\n\n(The comment was longer. Polvo cut the rest.)";
     // Four bytes, what JSON writes as six, and half of a surrogate pair.
     for unit in ["🐙", "\u{1}", "\\ud83d"] {
         let sent = with(COMMENT, &[("/comment/body", json!("UNIT"))]);
         let sent = sent.replace("UNIT", &unit.repeat(20_000).replace('\u{1}', "\\u0001"));
-        let text = received("issue_comment", &sent).unwrap().text;
+        let text = received(&sent).await.unwrap().text;
         assert!(text.ends_with(CUT), "{unit:?}");
         assert!(text.chars().count() < 8_300, "{unit:?}");
     }
     let fits = "好".repeat(8_000);
     let sent = with(COMMENT, &[("/comment/body", json!(fits))]);
-    let text = received("issue_comment", &sent).unwrap().text;
+    let text = received(&sent).await.unwrap().text;
     assert!(text.ends_with(&format!("\n\n{fits}")));
 }
 
-#[test]
-fn a_ping_and_every_other_kind_and_action_are_dropped() {
-    assert_eq!(received("ping", PING), None);
-    assert_eq!(received("push", r#"{ "ref": "refs/heads/main" }"#), None);
-    for (kind, example, action) in [
-        ("check_suite", CHECK, "requested"),
-        ("pull_request", REVIEW, "opened"),
-        ("pull_request", REVIEW, "review_request_removed"),
-        ("issue_comment", COMMENT, "edited"),
-        ("issue_comment", COMMENT, "deleted"),
+#[tokio::test]
+async fn a_ping_and_every_other_kind_and_action_are_dropped() {
+    assert_eq!(received(PING).await, None);
+    assert_eq!(received(r#"{ "ref": "refs/heads/main" }"#).await, None);
+    for (example, action) in [
+        (CHECK, "requested"),
+        (REVIEW, "opened"),
+        (REVIEW, "ready_for_review"),
+        (REVIEW, "review_request_removed"),
+        // A review (`pull_request_review`) has a pull request too.
+        (REVIEW, "submitted"),
+        (COMMENT, "edited"),
+        (COMMENT, "deleted"),
     ] {
         let body = with(example, &[("/action", json!(action))]);
-        assert_eq!(received(kind, &body), None, "{kind} {action}");
+        assert_eq!(received(&body).await, None, "{action}");
     }
+
+    // A comment on a line of code has the pull request and no issue.
+    let mut on_line: Value = serde_json::from_str(COMMENT).unwrap();
+    let issue = on_line.as_object_mut().unwrap().remove("issue").unwrap();
+    on_line["pull_request"] = issue;
+    assert_eq!(received(&on_line.to_string()).await, None);
 }
 
-/// The header is not signed, so it cannot make one kind into another.
-#[test]
-fn a_body_that_does_not_fit_the_kind_in_the_header_is_an_error() {
-    let examples = [
-        ("check_suite", CHECK),
-        ("pull_request", REVIEW),
-        ("issue_comment", COMMENT),
-        ("ping", PING),
-    ];
-    for (kind, _) in &examples[..3] {
-        for (of, body) in examples {
-            if of != *kind {
-                let error = receive(json!({ "x-github-event": kind }), body).unwrap_err();
-                let says = format!("The body does not fit the kind {kind}: ");
-                assert!(error.starts_with(&says), "{kind} with {of}: {error}");
-            }
-        }
-    }
-    for body in ["[]", "null", r#"{ "action": "created", "comment": null }"#] {
-        assert!(
-            receive(json!({ "x-github-event": "issue_comment" }), body).is_err(),
-            "{body}"
-        );
-    }
-    let error = receive(json!({}), COMMENT).unwrap_err();
-    assert!(error.contains("x-github-event is missing"), "{error}");
+#[tokio::test]
+async fn a_body_of_a_known_kind_with_a_part_missing_is_an_error() {
+    let broken = with(COMMENT, &[("/comment", Value::Null)]);
+    let error = receive(&broken).await.unwrap_err();
+    assert!(error.contains("not as GitHub describes it"), "{error}");
 }
 
 /// GitHub's form for a webhook starts with this content type.
-#[test]
-fn a_body_sent_as_a_form_is_an_error_that_says_what_to_change() {
-    let error = receive(json!({ "x-github-event": "ping" }), "payload=%7B%7D").unwrap_err();
+#[tokio::test]
+async fn a_body_sent_as_a_form_is_an_error_that_says_what_to_change() {
+    let error = receive("payload=%7B%7D").await.unwrap_err();
     assert!(error.contains("to application/json"), "{error}");
 }

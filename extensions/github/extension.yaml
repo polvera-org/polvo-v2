@@ -8,7 +8,6 @@ webhook:
   signing: hmac-sha256
   signature_header: x-hub-signature-256
   secret: webhook_secret
-  headers: [x-github-event]
 events:
   check-finished:
     description: >-

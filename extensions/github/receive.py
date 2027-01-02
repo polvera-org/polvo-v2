@@ -1,8 +1,8 @@
 """receive: turns a webhook of GitHub into an event of this extension, or drops it.
 
-It reads {"headers", "body"}. Polvo checked the signature of the body. The header x-github-event
-is not signed: it names the kind, and a body that does not fit that kind is an error.
-It answers with null to drop the request, or with the event:
+It reads {"headers", "body"}. Polvo checked the signature of the body; the headers are not used.
+GitHub names the kind of event in a header only, which is not signed, so the kind is read from the
+keys of the body. It answers with null to drop the request, or with the event:
 
   id            Made from the signed body, so that a delivery sent again has the same one.
   conversation  <id of the repository>#<number>: one for each issue or pull request.
@@ -10,14 +10,14 @@ It answers with null to drop the request, or with the event:
                 a bot, or `ghost` (10137) for what nobody did.
   text          Who did what and where, then the comment. Strangers write comments and titles.
   data          Where it was: `repository` (owner/name) and `number`.
-  restricted    False only if the body says that the sender is a collaborator.
+  restricted    Always true: only the allowlist starts work. An agent's own comment comes back as
+                an event, and nothing in the body tells it from a person's. With "Open to
+                everyone" one answer would start the next.
 """
 
 import json
 import sys
 
-# What GitHub calls the author of a comment or a pull request who belongs to the repository.
-COLLABORATORS = ("OWNER", "MEMBER", "COLLABORATOR")
 # The rest is on GitHub. Even if JSON writes each character as six bytes, the answer stays under
 # the 64 KiB that Polvo reads.
 MAX_COMMENT_CHARS = 8_000
@@ -25,8 +25,6 @@ MAX_COMMENT_CHARS = 8_000
 
 def check_finished(body):
     suite = body["check_suite"]
-    if body["action"] != "completed":
-        return None
     # No pull request: a push to a branch without one, or a fork, whose commits are a stranger's.
     here = body["repository"]["id"]
     pulls = [
@@ -51,8 +49,6 @@ def check_finished(body):
 
 def review_requested(body):
     pull = body["pull_request"]
-    if body["action"] != "review_requested":
-        return None
     reviewer = body.get("requested_reviewer") or body["requested_team"]
     text = (
         f"{body['sender']['login']} asks {reviewer.get('login') or reviewer['name']} to review "
@@ -61,13 +57,11 @@ def review_requested(body):
     )
     # The same reviewer can be asked again later.
     key = f"{pull['id']}:{reviewer['id']}:{pull['updated_at']}"
-    return event(body, "review-requested", key, pull["number"], text, written=pull)
+    return event(body, "review-requested", key, pull["number"], text)
 
 
 def commented(body):
     comment, issue = body["comment"], body["issue"]
-    if body["action"] != "created":
-        return None
     kind = "pull request" if issue.get("pull_request") else "issue"
     said = comment["body"] or ""
     if len(said) > MAX_COMMENT_CHARS:
@@ -76,39 +70,37 @@ def commented(body):
         f"{body['sender']['login']} commented on {place(body, kind, issue['number'])}:\n"
         f"{comment['html_url']}\n\n{said}"
     )
-    return event(body, "comment", comment["id"], issue["number"], text, written=comment)
+    return event(body, "comment", comment["id"], issue["number"], text)
 
 
 def place(body, kind, number):
     return f"{kind} #{number} of {body['repository']['full_name']}"
 
 
-def event(body, name, key, number, text, written=None):
-    """The event. `written` is the comment or the pull request, which says what its author is to
-    the repository. Of a sender who is not that author, the body says nothing."""
-    sender, repository = body["sender"], body["repository"]
-    is_collaborator = (
-        written is not None
-        and written["user"]["id"] == sender["id"]
-        and written["author_association"] in COLLABORATORS
-    )
+def event(body, name, key, number, text):
+    repository = body["repository"]
     return {
         "event": f"github.{name}",
         "id": f"{name}:{key}",
         "conversation": f"{repository['id']}#{number}",
-        "from": str(sender["id"]),
+        "from": str(body["sender"]["id"]),
         "text": text,
         "data": {"repository": repository["full_name"], "number": number},
-        "restricted": not is_collaborator,
+        "restricted": True,
     }
 
 
-# By x-github-event. Every other kind is dropped, such as `ping`, which GitHub sends first.
-KINDS = {
-    "check_suite": check_finished,
-    "pull_request": review_requested,
-    "issue_comment": commented,
-}
+def event_of(body):
+    """The event, or None for every other kind and action, such as `ping`, which GitHub sends
+    first. A comment on a line of code has no `issue`, and a review has another action."""
+    action = body.get("action")
+    if "check_suite" in body and action == "completed":
+        return check_finished(body)
+    if "pull_request" in body and action == "review_requested":
+        return review_requested(body)
+    if "comment" in body and "issue" in body and action == "created":
+        return commented(body)
+    return None
 
 
 def answer_to(request):
@@ -116,15 +108,10 @@ def answer_to(request):
         body = json.loads(request["body"])
     except ValueError:
         sys.exit("The body is not JSON. Set the content type of the webhook to application/json.")
-    kind = request["headers"].get("x-github-event")
-    if kind is None:
-        sys.exit("The header x-github-event is missing.")
-    if kind not in KINDS:
-        return None
     try:
-        return KINDS[kind](body)
+        return event_of(body)
     except (KeyError, TypeError, AttributeError) as why:
-        sys.exit(f"The body does not fit the kind {kind}: {type(why).__name__} {why}")
+        sys.exit(f"The body is not as GitHub describes it: {type(why).__name__} {why}")
 
 
 answer = answer_to(json.load(sys.stdin.buffer))
