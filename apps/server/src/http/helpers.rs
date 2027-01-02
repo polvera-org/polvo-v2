@@ -151,7 +151,13 @@ pub(super) fn build_space_detail(
     let mut agents = loaded.agents;
     crate::spaces::profiles::attach_profile_ids(&state.storage, space_id, &mut agents);
     let memberships =
-        crate::spaces::profiles::memberships_for_space(&state.storage, space_id, &agents);
+        crate::spaces::profiles::memberships_for_space(&state.storage, space_id, &agents).map_err(
+            |e| {
+                ApiError::internal(format!(
+                    "Polvo could not read in which spaces the agents are: {e}"
+                ))
+            },
+        )?;
 
     let threads = state.storage.list_threads(space_id).unwrap_or_default();
     let bindings = state
