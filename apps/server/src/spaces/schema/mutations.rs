@@ -353,10 +353,49 @@ pub(crate) fn replace_in_delegates(
     to: Option<&AgentId>,
     changed: &mut Vec<String>,
 ) -> std::io::Result<()> {
+    edit_every_agent(root, changed, |folder, agent| {
+        if folder == agent_id.as_str() {
+            return false;
+        }
+        // A copy of the folder, made by hand, still has the id of the agent that goes. The next
+        // open would take it for that agent, renamed, and give it the chats.
+        // An older version wrote the space in front, as in `space_1:ada`.
+        let is_copy =
+            to.is_none() && agent.id.as_str().rsplit(':').next() == Some(agent_id.as_str());
+        if is_copy {
+            agent.id = folder.into();
+        } else if !agent.delegates.contains(agent_id) {
+            return false;
+        }
+        replace_id(&mut agent.delegates, agent_id, to);
+        true
+    })
+}
+
+/// Takes the alias of a project off the list of every agent.
+pub fn take_project_from_agents(
+    root: &Path,
+    alias: &str,
+    changed: &mut Vec<String>,
+) -> std::io::Result<()> {
+    edit_every_agent(root, changed, |_, agent| {
+        let before = agent.projects.len();
+        agent.projects.retain(|project| project != alias);
+        agent.projects.len() != before
+    })
+}
+
+/// Saves the `agent.yaml` of each agent for which `edit` says that it changed something, and adds
+/// its path to `changed`. `edit` also gets the name of the agent's folder.
+fn edit_every_agent(
+    root: &Path,
+    changed: &mut Vec<String>,
+    edit: impl Fn(&str, &mut AgentYaml) -> bool,
+) -> std::io::Result<()> {
     for entry in std::fs::read_dir(root.join("agents"))? {
         let entry = entry?;
         // A link could lead to a folder outside the space.
-        if !entry.file_type()?.is_dir() || entry.file_name() == agent_id.as_str() {
+        if !entry.file_type()?.is_dir() {
             continue;
         }
         let yaml_path = entry.path().join("agent.yaml");
@@ -367,23 +406,13 @@ pub(crate) fn replace_in_delegates(
         else {
             continue;
         };
-        // A copy of the folder, made by hand, still has the id of the agent that goes. The next
-        // open would take it for that agent, renamed, and give it the chats.
-        // An older version wrote the space in front, as in `space_1:ada`.
-        let is_copy =
-            to.is_none() && agent.id.as_str().rsplit(':').next() == Some(agent_id.as_str());
-        if is_copy {
-            agent.id = entry.file_name().to_string_lossy().into_owned().into();
-        } else if !agent.delegates.contains(agent_id) {
+        let folder = entry.file_name().to_string_lossy().into_owned();
+        if !edit(&folder, &mut agent) {
             continue;
         }
-        replace_id(&mut agent.delegates, agent_id, to);
         let yaml = serde_yaml::to_string(&agent).map_err(std::io::Error::other)?;
         atomic_write(&yaml_path, yaml.as_bytes())?;
-        changed.push(format!(
-            "agents/{}/agent.yaml",
-            entry.file_name().to_string_lossy()
-        ));
+        changed.push(format!("agents/{folder}/agent.yaml"));
     }
     Ok(())
 }
