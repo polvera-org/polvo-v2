@@ -375,7 +375,7 @@ async fn a_space_does_not_load_while_the_spaces_of_its_agents_cannot_be_read() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let db = rusqlite::Connection::open(h.services.data_dir.join("polvo.sqlite3")).unwrap();
 
-    // The profile of the agent, then the links of that profile, then the other space.
+    // The profile of the agent, then the links of that profile.
     for (damage, repair) in [
         (
             "ALTER TABLE space_agent_links RENAME TO lost",
@@ -384,10 +384,6 @@ async fn a_space_does_not_load_while_the_spaces_of_its_agents_cannot_be_read() {
         (
             "ALTER TABLE space_agent_links RENAME COLUMN last_synced_revision TO lost",
             "ALTER TABLE space_agent_links RENAME COLUMN lost TO last_synced_revision",
-        ),
-        (
-            "UPDATE spaces SET is_clone = 'lost' WHERE name = 'Two'",
-            "UPDATE spaces SET is_clone = 0 WHERE name = 'Two'",
         ),
     ] {
         db.execute_batch(damage).unwrap();
@@ -409,5 +405,37 @@ async fn a_space_does_not_load_while_the_spaces_of_its_agents_cannot_be_read() {
         let space: SpaceDetailResponse = serde_json::from_value(body).unwrap();
         let assigned = space.memberships[0].spaces.iter().filter(|s| s.assigned);
         assert_eq!(assigned.count(), 2);
+    }
+}
+
+#[tokio::test]
+async fn a_space_that_cannot_be_read_is_still_listed_and_stops_no_other_space() {
+    let h = Server::new(10);
+    let tmp = TempDir::new().unwrap();
+    let one = create_space(&h, &tmp.path().join("one"), "One").await;
+    let two = create_space(&h, &tmp.path().join("two"), "Two").await;
+    create_space(&h, &tmp.path().join("other"), "Other").await;
+    let uri = format!("/api/v1/spaces/{}", one.id);
+    let share = serde_json::json!({ "space_ids": [one.id, two.id] });
+    let polvo = format!("{uri}/agents/polvo");
+    let (status, body) = h.http("PATCH", &polvo, Some(share)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let db = rusqlite::Connection::open(h.services.data_dir.join("polvo.sqlite3")).unwrap();
+
+    // First the space that shares nothing with this one, then also the one that has its agent.
+    for name in ["Other", "Two"] {
+        let damage = "UPDATE spaces SET is_clone = 'lost' WHERE name = ?1";
+        assert_eq!(db.execute(damage, [name]).unwrap(), 1);
+        let (status, body) = h.http("GET", &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{name}: {body}");
+        let space: SpaceDetailResponse = serde_json::from_value(body).unwrap();
+        let spaces = space.memberships[0].spaces.iter();
+        let mut assigned: Vec<_> = spaces.map(|s| (s.name.as_str(), s.assigned)).collect();
+        assigned.sort();
+        assert_eq!(
+            assigned,
+            [("One", true), ("Other", false), ("Two", true)],
+            "{name}"
+        );
     }
 }
