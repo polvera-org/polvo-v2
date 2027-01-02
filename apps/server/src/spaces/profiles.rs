@@ -44,38 +44,36 @@ pub fn memberships_for_space(
     storage: &Storage,
     space_id: &SpaceId,
     agents: &[AgentDetail],
-) -> Vec<AgentMembershipGroup> {
+) -> Result<Vec<AgentMembershipGroup>> {
     agents
         .iter()
-        .map(|agent| AgentMembershipGroup {
-            agent_id: agent.id.clone(),
-            spaces: memberships_for_agent(storage, space_id, &agent.id),
+        .map(|agent| {
+            Ok(AgentMembershipGroup {
+                agent_id: agent.id.clone(),
+                spaces: memberships_for_agent(storage, space_id, &agent.id)?,
+            })
         })
         .collect()
 }
 
-pub fn memberships_for_agent(
+/// A failed read is an error and never "in no other space": a save would then take the agent out of
+/// the spaces that are missing here.
+fn memberships_for_agent(
     storage: &Storage,
     space_id: &SpaceId,
     agent_id: &AgentId,
-) -> Vec<AgentMembership> {
-    let profile_id = storage
-        .get_agent_profile_id(space_id, agent_id)
-        .ok()
-        .flatten();
-    let links = profile_id
-        .as_deref()
-        .and_then(|id| storage.list_profile_links(id).ok())
-        .unwrap_or_default();
-    let Ok(spaces) = storage.list_spaces() else {
-        return Vec::new();
+) -> Result<Vec<AgentMembership>> {
+    let links = match storage.get_agent_profile_id(space_id, agent_id)? {
+        Some(profile_id) => storage.list_profile_links(&profile_id)?,
+        None => Vec::new(),
     };
-    spaces
+    Ok(storage
+        .list_spaces()?
         .into_iter()
         .filter_map(|space| {
             membership_row(storage, space_id, agent_id, &space.id, &space.name, &links)
         })
-        .collect()
+        .collect())
 }
 
 fn membership_row(
@@ -86,10 +84,13 @@ fn membership_row(
     name: &str,
     links: &[AgentLink],
 ) -> Option<AgentMembership> {
-    let rec = storage.get_space(space_id).ok().flatten()?;
-    if rec.root_path.is_empty() {
-        return None;
-    }
+    // The links say if the agent is there. So a space whose row cannot be read is still listed,
+    // and it does not stop the others.
+    let rec = match storage.get_space(space_id) {
+        Ok(Some(rec)) if !rec.root_path.is_empty() => Some(rec),
+        Ok(_) => return None,
+        Err(_) => None,
+    };
     let linked = links.iter().find(|link| link.space_id == *space_id);
     let assigned = if space_id == current_space {
         true
@@ -101,7 +102,7 @@ fn membership_row(
     } else {
         linked.map(|link| link.agent_id.clone())
     };
-    let main = local_id.as_ref().is_some_and(|id| rec.main_agent_id == *id);
+    let main = rec.is_some_and(|rec| local_id.as_ref() == Some(&rec.main_agent_id));
     Some(AgentMembership {
         space_id: space_id.clone(),
         name: name.to_string(),

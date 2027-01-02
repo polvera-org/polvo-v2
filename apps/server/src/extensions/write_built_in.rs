@@ -118,10 +118,13 @@ mod tests {
             .unwrap()
             .into_iter()
             .map(|(id, _)| id.to_string());
-        assert_eq!(names.collect::<Vec<_>>(), ["my-slack", "polvo", "slack"]);
+        assert_eq!(
+            names.collect::<Vec<_>>(),
+            ["github", "my-slack", "polvo", "slack"]
+        );
         // Nothing else stays behind: not the old folder, and not where the new one was written.
         let extensions = tmp.path().join("extensions");
-        assert_eq!(std::fs::read_dir(extensions).unwrap().count(), 3);
+        assert_eq!(std::fs::read_dir(extensions).unwrap().count(), 4);
     }
 
     #[test]
