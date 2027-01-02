@@ -562,7 +562,8 @@ async fn arm_on_docker(
         adopted.unwrap();
     }
     // The first bytes of a static program, which is all that is read of it here.
-    let crabd = computer.join("crabd");
+    let crabd = sandcrab.join("dist/current/crabd");
+    std::fs::create_dir_all(crabd.parent().unwrap()).unwrap();
     let mut program = [0; 64];
     program[..6].copy_from_slice(b"\x7fELF\x02\x01");
     program[16] = 2;
@@ -582,7 +583,6 @@ async fn arm_on_docker(
     let args = ["--hub", &hub.url, "--code", &code, "--name", "Studio"];
     let mut command = arm_command(&folder, &args);
     command.env("SANDCRAB_HOME", &sandcrab);
-    command.env("SANDCRAB_CRABD", &crabd);
     command.env("DOCKER_HOST", format!("unix://{}", docker.display()));
     (RunningArm::start(&mut command).await, asked)
 }

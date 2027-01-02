@@ -322,3 +322,38 @@ fn the_app_that_slack_is_asked_to_make_can_answer_or_only_post() {
     assert_eq!(events.collect::<Vec<_>>(), ["slack.dm", "slack.mention"]);
     assert_eq!(found.r#try.len(), 3);
 }
+
+/// GitHub sends its `ping` as soon as it has the address, so the token and the secret come first.
+#[test]
+fn github_gets_the_address_after_the_token_and_the_secret_are_given() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_built_in(tmp.path()).unwrap();
+    let github = load(tmp.path(), &"github".parse().unwrap()).unwrap();
+    let found = setup(&github).unwrap().unwrap();
+    let parts = found.connect.iter();
+    let parts = parts.map(|part| (part.fields.join(","), part.address_check));
+    assert_eq!(
+        parts.collect::<Vec<_>>(),
+        [
+            ("token".into(), false),
+            ("webhook_secret".into(), false),
+            (String::new(), true)
+        ]
+    );
+    // The fewest rights: GitHub fills them in from the link.
+    let link = found.connect[0].link.as_ref().unwrap();
+    let url = Url::parse(&link.url).unwrap();
+    let rights = url
+        .query_pairs()
+        .filter(|(key, _)| key != "name" && key != "description");
+    assert_eq!(
+        rights.collect::<Vec<_>>(),
+        [
+            ("pull_requests".into(), "write".into()),
+            ("actions".into(), "read".into())
+        ]
+    );
+    let answer = found.answer.unwrap();
+    assert_eq!(answer.workflow.as_str(), "explain-failed-checks");
+    assert_eq!(answer.events[0].to_string(), "github.check-finished");
+}

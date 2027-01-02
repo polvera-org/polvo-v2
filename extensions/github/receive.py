@@ -9,10 +9,12 @@ keys of the body. It answers with null to drop the request, or with the event:
   from          The id of the account that GitHub names as the sender, such as 21031067. It can be
                 a bot, or `ghost` (10137) for what nobody did.
   text          Who did what and where, then the comment. Strangers write comments and titles.
-  data          Where it was: `repository` (owner/name) and `number`.
-  restricted    Always true: only the allowlist starts work. An agent's own comment comes back as
-                an event, and nothing in the body tells it from a person's. With "Open to
-                everyone" one answer would start the next.
+  data          Where it was: `repository` (owner/name) and `number`, and the `commit` of a check.
+  restricted    Always true: only the allowlist starts work. What an agent writes with `gh` comes
+                back as an event, and nothing in the body tells it from a person's. With "Open
+                to everyone" one answer would start the next.
+
+A comment that github.comment posted is dropped: its last line is the marker of pull_request.py.
 """
 
 import json
@@ -21,6 +23,8 @@ import sys
 # The rest is on GitHub. Even if JSON writes each character as six bytes, the answer stays under
 # the 64 KiB that Polvo reads.
 MAX_COMMENT_CHARS = 8_000
+# How the last line of a comment starts that github.comment posted.
+MARKER = "<!-- polvo:github.comment"
 
 
 def check_finished(body):
@@ -30,7 +34,7 @@ def check_finished(body):
     pulls = [
         pull
         for pull in suite["pull_requests"]
-        if pull["base"]["repo"]["id"] == here and pull["head"]["repo"]["id"] == here
+        if repository_of(pull["base"]) == here and repository_of(pull["head"]) == here
     ]
     if not pulls:
         return None
@@ -44,7 +48,14 @@ def check_finished(body):
     )
     # Checks that run again finish again, in the same suite.
     key = f"{suite['id']}:{suite['updated_at']}"
-    return event(body, "check-finished", key, number, text)
+    found = event(body, "check-finished", key, number, text)
+    found["data"]["commit"] = suite["head_sha"]
+    return found
+
+
+def repository_of(side):
+    """The id of the repository of one side of a pull request, or None when it is gone."""
+    return (side["repo"] or {}).get("id")
 
 
 def review_requested(body):
@@ -64,6 +75,9 @@ def commented(body):
     comment, issue = body["comment"], body["issue"]
     kind = "pull request" if issue.get("pull_request") else "issue"
     said = comment["body"] or ""
+    # Only the last line: a person who quotes such a comment is still heard.
+    if said.rstrip().rpartition("\n")[2].startswith(MARKER):
+        return None
     if len(said) > MAX_COMMENT_CHARS:
         said = f"{said[:MAX_COMMENT_CHARS]}\n\n(The comment was longer. Polvo cut the rest.)"
     text = (
@@ -78,12 +92,14 @@ def place(body, kind, number):
 
 
 def event(body, name, key, number, text):
-    repository = body["repository"]
+    repository, sender = body["repository"], body["sender"]["id"]
+    if type(sender) is not int:
+        raise TypeError("the id of the sender is no number")
     return {
         "event": f"github.{name}",
         "id": f"{name}:{key}",
         "conversation": f"{repository['id']}#{number}",
-        "from": str(body["sender"]["id"]),
+        "from": str(sender),
         "text": text,
         "data": {"repository": repository["full_name"], "number": number},
         "restricted": True,

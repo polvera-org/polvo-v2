@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod arms;
+pub mod fake_github;
 pub mod fake_slack;
 pub mod hub;
 pub mod liar;

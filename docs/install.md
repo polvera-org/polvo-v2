@@ -91,7 +91,7 @@ Pass `--data-dir` to keep operational state somewhere else.
 6. Optionally attach a project folder; the main agent gets it unless you choose otherwise. Add a Git account later in Settings → Space.
 7. The empty chat suggests a first message. If you skipped the model, the chat says so and links to Settings → Credentials.
 
-Live Crab also needs Docker running and `crabd` available at `SANDCRAB_CRABD` or `~/.sandcrab/dist/current/crabd`.
+Live Crab also needs Docker running and `crabd` available at `SANDCRAB_CRABD`, `$SANDCRAB_HOME/dist/current/crabd` or `~/.sandcrab/dist/current/crabd`.
 
 ## Restart and reconnect
 

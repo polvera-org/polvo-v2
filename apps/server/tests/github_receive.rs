@@ -59,7 +59,10 @@ async fn a_finished_check_is_an_event_of_its_pull_request() {
                    Commit: ec26c3e57ca3a959ca5aad62de7213c562f8c821\n\
                    https://github.com/Codertocat/Hello-World/pull/2"
                 .into(),
-            data: json!({ "repository": "Codertocat/Hello-World", "number": 2 }),
+            data: json!({
+                "repository": "Codertocat/Hello-World", "number": 2,
+                "commit": "ec26c3e57ca3a959ca5aad62de7213c562f8c821",
+            }),
             restricted: true,
         }
     );
@@ -105,6 +108,14 @@ async fn a_finished_check_without_a_pull_request_of_this_repository_is_dropped()
     ] {
         assert_eq!(received(&with(CHECK, &[change])).await, None, "{why}");
     }
+
+    // One whose repository is gone does not hide a good one beside it.
+    let mut body: Value = serde_json::from_str(CHECK).unwrap();
+    let pulls = body["check_suite"]["pull_requests"].as_array_mut().unwrap();
+    let mut gone = pulls[0].clone();
+    gone["head"]["repo"] = Value::Null;
+    pulls.insert(0, gone);
+    assert!(received(&body.to_string()).await.is_some());
 }
 
 #[tokio::test]
@@ -227,6 +238,22 @@ async fn a_body_of_a_known_kind_with_a_part_missing_is_an_error() {
     let broken = with(COMMENT, &[("/comment", Value::Null)]);
     let error = receive(&broken).await.unwrap_err();
     assert!(error.contains("not as GitHub describes it"), "{error}");
+
+    // The allowlist holds ids: nothing else may become one.
+    for id in [
+        Value::Null,
+        json!(true),
+        json!(1.5),
+        json!([1]),
+        json!("21031067"),
+    ] {
+        let error = receive(&with(COMMENT, &[("/sender/id", id.clone())])).await;
+        let error = error.unwrap_err();
+        assert!(
+            error.contains("the id of the sender is no number"),
+            "{id} {error}"
+        );
+    }
 }
 
 /// GitHub's form for a webhook starts with this content type.
