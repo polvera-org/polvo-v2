@@ -76,12 +76,36 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
     return { answerAgain: () => page.unroute(details) }
   }
   const notLoaded = () => page.getByRole('alert').filter({ hasText: 'did not load' })
-  /** Everything of an agent that starts from what it has now. */
-  const expectNothingToEdit = async () => {
-    await expect(page.getByLabel('Role', { exact: true })).toBeHidden()
+  const role = () => page.getByLabel('Role', { exact: true })
+  const saveButton = () => page.getByRole('button', { name: 'Save changes' })
+  const unsavedChanges = () => page.getByText('Unsaved changes')
+  const tryAgain = () => notLoaded().getByRole('button', { name: 'Try again' })
+  /** Where the focus goes once Try again has brought the settings. */
+  const editor = () => page.locator('.agent-editor:not([role])')
+  const expectNothingToTick = async () => {
     await expect(page.getByRole('button', { name: 'Space access' })).toHaveCount(0)
     for (const kind of ['skill', 'project', 'credential'])
       await expect(page.getByRole('button', { name: `Add ${kind}` })).toHaveCount(0)
+  }
+  /** Everything of an agent that starts from what it has now. */
+  const expectNothingToEdit = async () => {
+    await expect(role()).toBeHidden()
+    await expectNothingToTick()
+  }
+  /** The next save waits until it is answered. */
+  const holdSave = async () => {
+    let answer = () => {}
+    const held = new Promise<void>((done) => (answer = done))
+    await page.route('**/agents/*', async (route) => {
+      if (route.request().method() === 'PATCH') await held
+      await route.continue()
+    })
+    return async () => {
+      const saved = page.waitForResponse((response) => response.request().method() === 'PATCH')
+      answer()
+      await saved
+      await page.unrouteAll({ behavior: 'wait' })
+    }
   }
 
   test.beforeAll(async ({ browser }) => {
@@ -258,13 +282,28 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
       expect(await scoutIn(space)).toBe(true)
     })
 
-    test('nothing can be edited after its settings failed to load, and Try again brings them', async () => {
+    test('a space ticked and unticked while a save runs is no edit', async () => {
+      await shareFromSecond()
+      await role().fill('Pilot')
+      const answer = await holdSave()
+      await saveButton().click()
+      // This page does not know that the agent is in Third.
+      await access(named('Third'))
+      await access(named('Third'))
+      await answer()
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+      await expect(unsavedChanges()).toHaveCount(0)
+      expect(await scoutIn(third)).toBe(true)
+    })
+
+    test('nothing can be ticked or saved after its settings failed to load, and Try again brings them', async () => {
       await addSkill('epsilon')
       await api('PATCH', `/${space}/agents/scout`, { skills: ['epsilon'] })
       await shareFromSecond()
       const { answerAgain } = await failDetails()
       await expect(notLoaded()).toContainText('Scout')
-      await expectNothingToEdit()
+      await expectNothingToTick()
+      await expect(role()).toHaveValue('Guide')
 
       // Still away: it says so again, and the focus stays for one more try.
       const refused = page.waitForResponse((res) => res.url().endsWith(`/spaces/${space}`) && res.status() === 500)
@@ -299,6 +338,70 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
       await expect(page.getByText('Unsaved changes')).toBeVisible()
       expect(await scoutIn(space)).toBe(true)
     })
+  })
+
+  test('what is being typed stays when a later read fails, and is saved only after a good one', async () => {
+    await start({})
+    const sent: string[] = []
+    const count = (request: { method: () => string; url: () => string }) => {
+      if (request.method() === 'PATCH') sent.push(request.url())
+    }
+    page.on('request', count)
+    const personality = page.getByRole('textbox', { name: 'Personality' })
+    await personality.click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type(' Be brief')
+    const { answerAgain } = await failDetails()
+    await expect(notLoaded()).toBeVisible()
+    await expect(personality).toBeFocused()
+    await page.keyboard.type(' and kind.')
+    await expect(personality).toContainText('Be brief and kind.')
+    await expectNothingToTick()
+    await expect(saveButton()).toBeDisabled()
+    await page.keyboard.press('Control+s')
+    await role().fill('Pilot')
+    await expect(role()).toBeFocused()
+
+    await answerAgain()
+    await tryAgain().press('Enter')
+    await expect(notLoaded()).toHaveCount(0)
+    await expect(editor()).toBeFocused()
+    expect(sent).toEqual([])
+    await save(page)
+    page.off('request', count)
+    const [main] = (await api('GET', `/${space}`)).agents
+    expect(main.role).toBe('Pilot')
+    expect(main.soul).toContain('Be brief and kind.')
+  })
+
+  test('what was saved stays on screen when the read after the save fails', async () => {
+    await start({})
+    await role().fill('Captain')
+    const details = `**/api/v1/spaces/${space}`
+    await page.route(details, (route) => route.fulfill({ status: 500, json: {} }))
+    await saveButton().click()
+    await expect(notLoaded()).toBeVisible()
+    await expect(saveButton()).toBeDisabled()
+    await expect(role()).toHaveValue('Captain')
+    await page.unroute(details)
+    await tryAgain().click()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+    await expect(role()).toHaveValue('Captain')
+    await expect(unsavedChanges()).toHaveCount(0)
+  })
+
+  test('a skill cannot be assigned in Skills while the settings of the agent are not loaded', async () => {
+    await addSkill('eta')
+    await start({ skills: [] })
+    await settings(page, 'Skills')
+    const { answerAgain } = await failDetails()
+    await page.getByRole('button', { name: /^eta Test/ }).click()
+    const skill = page.getByRole('dialog', { name: 'Edit skill' })
+    await skill.getByRole('group', { name: 'Assigned agents' }).getByRole('button', { name: 'Polvo' }).click()
+    await skill.getByRole('button', { name: 'Save skill' }).click()
+    await expect(page.getByText('The settings of this agent did not load.')).toBeVisible()
+    await answerAgain()
+    expect(await has('skills')).toEqual([])
   })
 
   test('nothing can be edited while the settings of the agent are loading', async () => {
@@ -349,6 +452,7 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
     await editor.getByLabel('Name').fill('Half written')
     const { answerAgain } = await failDetails()
     await expect(notLoaded()).toBeAttached()
+    await expect(editor.getByLabel('Name')).toBeVisible()
     await expect(editor.getByLabel('Name')).toHaveValue('Half written')
     await answerAgain()
   })
@@ -366,6 +470,8 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
     await expect(notLoaded()).toBeVisible()
 
     await answerAgain()
+    await tryAgain().press('Enter')
+    await expect(editor()).toBeFocused()
     await api('PATCH', `/${space}/agents/polvo`, { role: 'Pilot' })
     await expect(page.getByLabel('Role', { exact: true })).toHaveValue('Pilot')
     await expect(group(page, 'Skills')).toContainText('No skills assigned.')

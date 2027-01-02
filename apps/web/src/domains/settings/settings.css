@@ -482,6 +482,10 @@ button.pref-row:hover {
 .agent-editor {
   margin-top: 20px;
 }
+/* It takes the focus only to keep it on the page. */
+.agent-editor:focus {
+  outline: none;
+}
 .pref-identity {
   display: grid;
   align-items: center;
@@ -552,6 +556,10 @@ button.pref-row:hover {
   padding-block: 12px;
   margin-top: 22px;
   z-index: 2;
+  flex-wrap: wrap;
+}
+.agent-stale {
+  flex-basis: 100%;
 }
 .pref-editor {
   border: 1px solid var(--line);

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRightIcon } from '@phosphor-icons/react'
 import { PolvoApiError } from '../../api'
 import { team, type Agent, type Doc, type Membership, type Open } from '../../shared/model'
@@ -15,25 +15,10 @@ import { Button } from '../../ui/Button'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-export function AgentEditor({
-  agents,
-  agent,
-  loaded,
-  update,
-  deleteAgent,
-  openChat,
-  fail,
-  open,
-  current,
-  choose,
-  skills,
-  files,
-  addSkill,
-  spaces,
-}: {
+type Props = {
   agents: Agent[]
   agent: Agent
-  /** False when only the name of the agent is known. Nothing can be edited then: an edit starts from what the agent has. */
+  /** False when only the name of the agent is known. Nothing can be saved then: an edit starts from what the agent has. */
   loaded: boolean
   update: (agent: Agent, ticks: Tick[]) => Promise<boolean>
   deleteAgent: (id: string) => Promise<void>
@@ -47,7 +32,15 @@ export function AgentEditor({
   files: Doc[]
   addSkill: (skill: Skill) => void
   spaces: Membership[]
-}) {
+}
+
+export function AgentEditor(props: Props) {
+  const { loaded, update, deleteAgent, openChat, fail, open, current, choose, skills, files, addSkill } = props
+  // What was loaded last. A later read can fail and leave only names: the editor stays on this, so what is typed is
+  // kept, and nothing is saved until a read succeeds.
+  const last = useRef<Pick<Props, 'agents' | 'agent' | 'spaces'>>(undefined)
+  if (loaded) last.current = { agents: props.agents, agent: props.agent, spaces: props.spaces }
+  const { agents, agent, spaces } = last.current ?? props
   const key = editsKey(current, agent.id)
   const [edits, setEdits] = useState<Edits>(() => unsaved.get(key) ?? noEdits)
   const draft = withEdits(agent, edits)
@@ -57,13 +50,15 @@ export function AgentEditor({
   // Another space can still wait for a change that this one has.
   const [failed, setFailed] = useState(false)
   // One at a time: a rename gives the agent another id, and a second save would ask for the old one.
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState<Tick[]>()
+  // What the last save sent, until the saved agent is there to compare with.
+  const [sent, setSent] = useState<{ agent: Agent; ticks: Tick[] }>()
   // Remounts the personality editor, which reads its value only once.
   const [reset, setReset] = useState(0)
   const isMain = agent.id === agents[0].id
   // While it saves, an edit that equals the old agent can be an undo of what was sent.
   const changed =
-    saving ||
+    !!saving ||
     (!loaded && edits !== noEdits) ||
     [...Object.keys(edits.fields), ...edits.ticks.map((t) => t.grant)].some(
       (name) => !same(draft[name as keyof Agent], agent[name as keyof Agent]),
@@ -71,6 +66,16 @@ export function AgentEditor({
     spaces.some((s) => s.assigned !== access.includes(s.id))
   // The saved agent now has every edit, so it is followed again.
   if (!changed && edits !== noEdits) setEdits(noEdits)
+  if (loaded && sent) {
+    setSent(undefined)
+    // What changed while it was saving is still to be saved.
+    setEdits((e) => ({
+      fields: Object.fromEntries(
+        Object.entries(e.fields).filter(([field, value]) => !same(value, sent.agent[field as keyof Agent])),
+      ),
+      ticks: e.ticks.filter((t) => !sent.ticks.includes(t)),
+    }))
+  }
   const [soul, setSoul] = useState(agent.soul)
   if (soul !== agent.soul) {
     setSoul(agent.soul)
@@ -92,9 +97,10 @@ export function AgentEditor({
     setSaved(undefined)
     setEdits((e) => {
       const others = e.ticks.filter((t) => t.grant !== grant || t.id !== id)
-      // Back to what the agent has is no edit, unless a save is about to change that.
+      // Back to what the agent has is no edit, unless the running save is about to change that.
       const has = grant === 'spaces' ? accessWith(spaces, []) : agent[grant]
-      const undone = !saving && on === !!has?.includes(id)
+      const sending = saving?.some((t) => t.grant === grant && t.id === id)
+      const undone = !sending && on === !!has?.includes(id)
       return { ...e, ticks: undone ? others : [...others, { grant, id, on }] }
     })
   }
@@ -103,33 +109,39 @@ export function AgentEditor({
     setReset(reset + 1)
   }
   const save = () => {
-    if (saving || !draft.name.trim()) return
+    if (!loaded || saving || !draft.name.trim()) return
     const name = draft.name.trim()
     if (name !== draft.name) patch({ name })
     // The saved agent is what the server answers, even where it differs from the draft.
-    const sent = { ...draft, name }
-    setSaving(true)
-    void update(sent, edits.ticks).then((ok) => {
-      setSaving(false)
+    const next = { ...draft, name }
+    setSaving(edits.ticks)
+    void update(next, edits.ticks).then((ok) => {
+      setSaving(undefined)
       setFailed(!ok)
       if (!ok) return
-      // What changed while it was saving is still to be saved.
-      setEdits((e) => ({
-        fields: Object.fromEntries(
-          Object.entries(e.fields).filter(([field, value]) => !same(value, sent[field as keyof Agent])),
-        ),
-        ticks: e.ticks.filter((t) => !edits.ticks.includes(t)),
-      }))
+      setSent({ agent: next, ticks: edits.ticks })
       setSaved(name)
     })
   }
+  // True from a press of Try again until the settings are there.
+  const retried = useRef(false)
+  const editor = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!loaded || !retried.current) return
+    retried.current = false
+    // The button that was pressed is gone.
+    if (document.activeElement === document.body) editor.current?.focus({ preventScroll: true })
+  }, [loaded])
+  const retry = () => (retried.current = true)
   return (
     <>
-      {!loaded && <NotLoaded name={agent.name} />}
+      {!last.current && <NotLoaded name={agent.name} retry={retry} />}
       {/* Hidden and not gone: a save goes on, and so does a skill that is being written. */}
       <div
+        ref={editor}
+        tabIndex={-1}
         className="agent-editor"
-        hidden={!loaded}
+        hidden={!last.current}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
             e.preventDefault()
@@ -138,12 +150,14 @@ export function AgentEditor({
         }}
       >
         <Identity agent={draft} patch={patch} />
-        <SpaceAccess
-          spaces={spaces}
-          current={current}
-          access={access}
-          toggle={(id) => tick('spaces', id)}
-        />
+        {loaded && (
+          <SpaceAccess
+            spaces={spaces}
+            current={current}
+            access={access}
+            toggle={(id) => tick('spaces', id)}
+          />
+        )}
         <AgentModels agent={agent} draft={draft} patch={patch} changed={changed} choose={choose} />
         <Personality
           key={reset}
@@ -178,28 +192,39 @@ export function AgentEditor({
           openChat={openChat}
           fail={fail}
         />
-        <SaveFooter agent={agent} draft={draft} changed={changed} saved={saved} saving={saving} failed={failed} cancel={cancel} save={save} />
+        <SaveFooter
+          agent={agent}
+          draft={draft}
+          changed={changed}
+          saved={saved}
+          saving={!!saving}
+          failed={failed}
+          cancel={cancel}
+          save={save}
+          notice={!loaded && last.current && <NotLoaded name={agent.name} retry={retry} below />}
+        />
       </div>
     </>
   )
 }
 
-/** Stands where the settings of the agent will be. */
-function NotLoaded({ name }: { name: string }) {
+/** Stands where the settings of the agent will be, or `below` those that were loaded before. */
+function NotLoaded({ name, retry, below }: { name: string; retry: () => void; below?: boolean }) {
   const { detailError, refresh } = useContext(BackendContext)
   const [trying, setTrying] = useState(false)
   if (!detailError)
     return (
-      <p className="agent-editor" role="status">
+      <p className={below ? 'agent-stale' : 'agent-editor'} role="status">
         Loading the settings of {name}…
       </p>
     )
   return (
-    <div className="agent-editor pref-empty" role="alert">
+    <div className={below ? 'agent-stale pref-warning' : 'agent-editor pref-empty'} role="alert">
       <span>The settings of {name} did not load.</span>
       <Button
         variant="quiet"
         onClick={() => {
+          retry()
           setTrying(true)
           void refresh().finally(() => setTrying(false))
         }}
@@ -449,7 +474,10 @@ function SaveFooter({
   failed,
   cancel,
   save,
+  notice,
 }: {
+  /** Why nothing can be saved, when the settings could not be read again. */
+  notice: ReactNode
   agent: Agent
   draft: Agent
   changed: boolean
@@ -463,6 +491,7 @@ function SaveFooter({
   const harnessChanged = (draft.harness ?? 'crab') !== (agent.harness ?? 'crab')
   return (
     <footer className="agent-save pref-actions">
+      {notice}
       {saved && !changed && (
         <small role="status">
           {agent.name.startsWith(`${saved} `)
@@ -481,7 +510,7 @@ function SaveFooter({
       )}
       <Button
         variant="primary"
-        disabled={saving || !(changed || failed) || !draft.name.trim()}
+        disabled={!!notice || saving || !(changed || failed) || !draft.name.trim()}
         onClick={() => (harnessChanged ? confirm(true) : save())}
       >
         Save changes
