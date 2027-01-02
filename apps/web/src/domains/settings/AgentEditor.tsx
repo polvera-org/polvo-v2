@@ -15,14 +15,14 @@ import { Button } from '../../ui/Button'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-/** What a save sent: the agent with its fields, and the ticks. */
-type Sent = { agent: Agent; ticks: Tick[] }
+/** What a save sent: the agent as it should be now, and the edits that made it so. */
+type Sent = { agent: Agent; edits: Edits }
 
 /** The edits that no save has sent. */
 function unsent(edits: Edits, sent?: Sent): Edits {
   if (!sent) return edits
   const fields = Object.entries(edits.fields).filter(([field, value]) => !same(value, sent.agent[field as keyof Agent]))
-  const ticks = edits.ticks.filter((t) => !sent.ticks.includes(t))
+  const ticks = edits.ticks.filter((t) => !sent.edits.ticks.includes(t))
   return fields.length || ticks.length ? { fields: Object.fromEntries(fields), ticks } : noEdits
 }
 
@@ -115,7 +115,8 @@ export function AgentEditor(props: Props) {
     })
   }
   const cancel = () => {
-    setEdits(noEdits)
+    // What was sent and not read back yet stays: without it the fields would show their old values, to type on.
+    setEdits(sent?.edits ?? noEdits)
     setReset(reset + 1)
   }
   const save = () => {
@@ -129,7 +130,8 @@ export function AgentEditor(props: Props) {
       setSaving(undefined)
       setFailed(!ok)
       if (!ok) return
-      setSent({ agent: next, ticks: edits.ticks })
+      const fields = 'name' in edits.fields ? { ...edits.fields, name } : edits.fields
+      setSent({ agent: next, edits: { fields, ticks: edits.ticks } })
       setSaved(name)
     })
   }
