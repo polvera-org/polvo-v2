@@ -3,6 +3,7 @@
 
 mod support;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,6 +26,7 @@ use serde_json::{Value, json};
 use support::{
     Fixture, connect_echo, hmac_sha256, install_echo, signature, signed_request, wait_until,
 };
+use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
 
@@ -39,6 +41,33 @@ fn event(id: &str, conversation: &str, from: &str) -> Value {
         "event": "slack.mention", "id": id, "conversation": conversation, "from": from,
         "text": format!("Text of {id}"), "data": { "channel": "C1" },
     })
+}
+
+/// It starts in its own folder, and the stand-in for the sandbox lets it write there.
+const HOLDS_SLOW: &str = "import json, os, sys, time
+body = json.load(sys.stdin)['body']
+if 'slow' in body:
+    open('started', 'w').close()
+    while not os.path.exists('go'):
+        time.sleep(0.01)
+print(body)
+";
+
+/// The server has two places for `receive`, and all tests of this file are one server. A test that
+/// needs both holds this, or two such tests would wait for each other.
+static BOTH_PLACES: Mutex<()> = Mutex::const_new(());
+
+/// The folder of an extension whose `receive` holds slow requests.
+struct Held(PathBuf);
+
+impl Held {
+    async fn started(&self) {
+        wait_until(SOON, || self.0.join("started").exists()).await;
+    }
+
+    fn let_go(&self) {
+        std::fs::write(self.0.join("go"), "").unwrap();
+    }
 }
 
 struct Slack {
@@ -65,6 +94,11 @@ receive: { run: [python3, receive.py] }
         std::fs::write(dir.join("extension.yaml"), manifest).unwrap();
         let receive = "import json, sys\nprint(json.load(sys.stdin)['body'])\n";
         std::fs::write(dir.join("receive.py"), receive).unwrap();
+        // The same with another name, for a second connection.
+        let github = fx.services.data_dir.join("extensions/github");
+        std::fs::create_dir_all(&github).unwrap();
+        std::fs::write(github.join("extension.yaml"), manifest).unwrap();
+        std::fs::write(github.join("receive.py"), receive).unwrap();
         let slack = Self {
             fx,
             path: String::new(),
@@ -113,15 +147,38 @@ receive: { run: [python3, receive.py] }
 
     /// Slack sends a request that it signed `ago` seconds ago.
     async fn send_signed(&self, body: &str, ago: i64) {
+        self.send_to(&self.path, body, ago).await;
+    }
+
+    async fn send_to(&self, path: &str, body: &str, ago: i64) {
         let time = Utc::now().timestamp() - ago;
         let signed = signature(SECRET, time, body.as_bytes());
-        let request = signed_request(&self.path, time, &signed, Body::from(body.to_string()));
+        let request = signed_request(path, time, &signed, Body::from(body.to_string()));
         let answer = self.fx.app.clone().oneshot(request).await.unwrap();
         assert_eq!(answer.status(), StatusCode::OK);
     }
 
     async fn send(&self, event: &Value) {
         self.send_signed(&event.to_string(), 0).await;
+    }
+
+    /// Makes `receive` of an extension hold the requests with "slow" in them until
+    /// [`Held::let_go`].
+    fn hold_slow(&self, extension: &str) -> Held {
+        let dir = self.fx.services.data_dir.join("extensions").join(extension);
+        std::fs::write(dir.join("receive.py"), HOLDS_SLOW).unwrap();
+        Held(dir)
+    }
+
+    /// The space connects `github`. Returns the path of its webhook.
+    async fn connect_github(&self) -> String {
+        let uri = format!("/api/v1/spaces/{}/extensions/github", self.fx.space_id);
+        let secret = json!({ "credentials": { "secret": SECRET } });
+        let (status, answer) = self.fx.http("PUT", &uri, Some(secret)).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let storage = &self.fx.storage;
+        let token = storage.webhook_token(&self.fx.space_id, &"github".parse().unwrap());
+        format!("/webhooks/{}", token.unwrap().unwrap())
     }
 
     fn dispatch(&self) -> JoinHandle<()> {
@@ -345,6 +402,38 @@ async fn a_conversation_runs_every_workflow_of_a_message_before_the_next_message
     for pair in runs.windows(2) {
         assert!(Some(&pair[1].created_at) >= pair[0].finished_at.as_ref());
     }
+}
+
+#[tokio::test]
+async fn a_slow_receive_holds_its_own_connection_in_order_and_no_other_one() {
+    let _places = BOTH_PLACES.lock().await;
+    let slack = Slack::new(5).await;
+    let github = slack.connect_github().await;
+    let (of_slack, of_github) = (slack.hold_slow("slack"), slack.hold_slow("github"));
+    slack.dispatch();
+
+    let first = event("E1-slow", "C1:17", "U1");
+    slack.send(&first).await;
+    of_slack.started().await;
+    // All of these come while `receive` reads the first: a quick one of the same conversation, and
+    // the service's own repeat of the first, signed anew.
+    slack.send(&event("E2", "C1:17", "U1")).await;
+    slack.send_signed(&first.to_string(), 60).await;
+    // Two slow ones run at once. What this one says does not matter: it only has to be read.
+    slack.send_to(&github, "slow", 0).await;
+    of_github.started().await;
+    of_github.let_go();
+    wait_until(SOON, || slack.states()[3] == "done").await;
+    // And a later one of the other connection is read too.
+    slack.send_to(&github, "null", 0).await;
+    wait_until(SOON, || slack.states()[4] == "done").await;
+    let waiting = ["received", "received", "received", "done", "done"];
+    assert_eq!(slack.states(), waiting);
+    assert!(slack.runs().is_empty());
+
+    of_slack.let_go();
+    slack.all_done(5).await;
+    assert_eq!(slack.started(), ["answer E1-slow", "answer E2"]);
 }
 
 #[tokio::test]
@@ -687,6 +776,30 @@ async fn a_restart_starts_what_was_saved_and_nothing_twice() {
     // The turn that was cut off is not run again by itself.
     let states: Vec<_> = runs.iter().map(|run| run.state).collect();
     assert_eq!(states, [RunState::Failed, RunState::Done, RunState::Done]);
+    worker.abort();
+}
+
+#[tokio::test]
+async fn a_restart_while_two_requests_are_read_loses_none_and_doubles_none() {
+    let _places = BOTH_PLACES.lock().await;
+    let slack = Slack::new(5).await;
+    let github = slack.connect_github().await;
+    let (of_slack, of_github) = (slack.hold_slow("slack"), slack.hold_slow("github"));
+    let worker = slack.dispatch();
+    slack.send(&event("E1-slow", "C1:17", "U1")).await;
+    slack.send(&event("E2", "C1:17", "U1")).await;
+    slack.send_to(&github, "slow", 0).await;
+    of_slack.started().await;
+    of_github.started().await;
+    worker.abort();
+    let _ = worker.await;
+    assert_eq!(slack.states(), ["received"; 3]);
+
+    of_slack.let_go();
+    of_github.let_go();
+    let (_turns, engine, worker) = slack.restarted().await;
+    slack.all_done(3).await;
+    assert_eq!(named(&runs_in(&engine)), ["answer E1-slow", "answer E2"]);
     worker.abort();
 }
 
