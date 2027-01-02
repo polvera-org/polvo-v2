@@ -371,6 +371,14 @@ describe('a list item that starts with a code block', () => {
   })
 })
 
+it('A list that no writing can open as blocks again keeps the style of its file', () => {
+  const edited = edit('- aa\n  - bb\n- cc\n\n  ```\n  x\n  ```\n- dd\n')
+  edited.caret('aa')
+  const to = edited.editor.state.selection.from
+  edited.editor.view.dispatch(edited.editor.state.tr.delete(to - 2, to))
+  expect(edited.save()).toBe('- \n  - bb\n- cc\n\n  ```\n  x\n  ```\n- dd\n')
+})
+
 describe('a code fence that was never closed', () => {
   it.each([
     ['top\n\n```\ncode\n', '```\ncode\n```\n\ntop'],
