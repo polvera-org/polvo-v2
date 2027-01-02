@@ -176,7 +176,7 @@ Read each with a fallback, and ignore keys you do not know: Polvo may add some. 
 - **The answer is `200` with no body,** at once. If Polvo cannot save, it is `500`, so that the service sends again.
 - **The body and the headers are erased** when `receive` has read them. An event that may start work is kept as `receive` answered it until its last run has ended. Its `id` stays for two days, to know a repeat.
 
-**The program** ([`extensions/receive.rs`](../apps/server/src/extensions/receive.rs)) runs later, from what was saved, one request after the other in the order they came: one worker does this for the whole server ([`workflows/events.rs`](../apps/server/src/workflows/events.rs), `dispatch`).
+**The program** ([`extensions/receive.rs`](../apps/server/src/extensions/receive.rs)) runs later, from what was saved: for each connection, one request after the other in the order they came. One worker does this for the whole server ([`workflows/events.rs`](../apps/server/src/workflows/events.rs), `dispatch`).
 
 It gets `{ "headers": {…}, "body": "<the raw body>" }` on stdin. The header names are lowercase. Only the body is signed, and with `slack-v0` the time, so trust nothing else in the headers.
 
@@ -200,7 +200,7 @@ It must print `null` to drop the request, or one object:
 
 **Its sandbox** has the extension's folder, read-only, and nothing else: no network, whatever the space's setting is, no credentials and no settings. It has 15 seconds, counted from the start of the program, and 64 KiB of output.
 
-**One `receive` runs at a time in the whole server.** The one worker waits for each to end before it reads the next request. The code keeps two places for `receive`, apart from the two of the actions, but its only caller never takes the second. So a slow `receive` delays the events of every space, by up to 15 seconds and the start of a sandbox for each request: only parse in it.
+**At most two `receive` run at once in the whole server,** apart from the two actions, and never two of one connection: its events keep their order. So a slow `receive` delays the later events of its own connection, by up to 15 seconds and the start of a sandbox for each request. Two slow ones delay those of every space: only parse in it.
 
 **When it fails** (an error, a refused answer, the time limit), the request is dropped, and the settings page shows the reason as the last error, in at most 400 characters. When it could not run at all, the request waits, with the later ones of its connection, and is tried again within a minute. That is when the sandbox did not start, and also when the extension cannot be read: a broken manifest, a folder that is gone, or no `receive` in it.
 
@@ -320,7 +320,7 @@ Every place where `api: 0` is shaped by Slack alone, or is known to be unfinishe
 23. **Fields are text or secret.** No other kind, no check of a value but the `prefix` on the page, and no setting that must be set.
 24. **The limits are constants.** No key changes a time, a size or a count; `timeout` and `retry` are refused as unknown keys.
 25. **Events of Polvo itself are an exception by id:** `events` without `webhook` is allowed for `polvo` only, and a schedule's event is declared by no manifest.
-26. **One `receive` at a time for the whole server.** One worker reads every saved request and waits for each `receive`, so a slow one delays the events of every space. The two places for `receive` are never both used.
+26. **Two `receive` at a time for the whole server, and one for each connection.** A slow one delays the later events of its connection, and two slow ones those of every space.
 27. **An action is not told which call it is.** It gets no key of the call and no step id, so it cannot know a repeat: Retry after a text that was partly posted posts the start again.
 28. **The service hears nothing of a run.** A failed run tells it nothing, and nobody can stop a run from the service.
 29. **A message can show twice in its chat.** Another try of a `chat: origin` step, and a second workflow for the same event with the same agent, post the message in the chat again ([A run that an event starts](workflows/README.md#a-run-that-an-event-starts), "Known").

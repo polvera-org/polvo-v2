@@ -1,17 +1,19 @@
 //! The runs that events of extensions start, and the one worker that starts them.
 //!
 //! A webhook saves a request in `received_events` and wakes [`dispatch_events`]. It lets
-//! `receive` read the requests in the order they came, drops what may not start work, and starts
-//! the workflows that the owner turned on for the others. An event of Polvo itself comes through
-//! [`raise_event`] and goes the same way from there. A conversation has one run at a time:
-//! all workflows of its first event, one after the other, then those of the next event. All that
-//! it knows is in the database, so after a restart it goes on where it was.
+//! `receive` read the requests of each connection in the order they came, drops what may not start
+//! work, and starts the workflows that the owner turned on for the others. An event of Polvo itself
+//! comes through [`raise_event`] and goes the same way from there. A conversation has one run at a
+//! time: all workflows of its first event, one after the other, then those of the next event. All
+//! that it knows is in the database, so after a restart it goes on where it was.
 
 use std::collections::HashSet;
 use std::time::Duration;
 
 use anyhow::{Context, Error, Result, anyhow, bail};
 use chrono::{TimeDelta, Utc};
+use futures_util::StreamExt;
+use futures_util::stream::FuturesUnordered;
 use sandcrab_workflow::{RunFilter, RunId, RunRecord};
 use tracing::error;
 
@@ -20,9 +22,7 @@ use crate::delegation::{MAX_OUTSIDE_TURNS, title_of};
 use crate::extensions::{MAX_EVENT_BYTES, ReceiveError, ReceiveInput, ReceivedEvent, run_receive};
 use crate::storage::{AcceptedEvent, OutsideMessage, SavedRequest, Storage};
 use crate::turns::Turns;
-use crate::types::{
-    ExtensionId, OutsideSource, POLVO_EXTENSION, ReceivedEventId, SenderId, SpaceId, one_line,
-};
+use crate::types::{ExtensionId, OutsideSource, POLVO_EXTENSION, SenderId, SpaceId, one_line};
 
 /// How many runs the events of an extension start in a space within an hour. Those above it are
 /// dropped and not kept for later, or two bots that answer each other would go on for ever. Each
@@ -101,23 +101,31 @@ pub async fn dispatch_events(turns: Turns) {
 async fn dispatch(turns: &Turns) -> Result<()> {
     let storage = &turns.storage;
     storage.delete_done_events(Utc::now() - KNOWN_FOR)?;
-    start_next_runs(turns)?;
-    let mut last = ReceivedEventId(0);
-    // The connections whose `receive` cannot run now. Their requests wait for the next look, or a
-    // later one could overtake an earlier one.
-    let mut waiting = HashSet::new();
-    while let Some(request) = storage.next_unread_request(last)? {
-        last = request.id;
-        let connection = (request.space_id.clone(), request.extension_id.clone());
-        if waiting.contains(&connection) {
-            continue;
-        }
-        if !read(turns, request).await? {
-            waiting.insert(connection);
-        }
+    // One request of a connection at a time, so its events keep their order and a repeat finds the
+    // first. A connection whose `receive` cannot run now stays here until the next look.
+    let mut held = HashSet::new();
+    let mut reading = FuturesUnordered::new();
+    loop {
         start_next_runs(turns)?;
+        for request in storage.first_unread_requests()? {
+            let connection = (request.space_id.clone(), request.extension_id.clone());
+            if held.insert(connection.clone()) {
+                reading.push(async move { (connection, read(turns, request).await) });
+            }
+        }
+        if reading.is_empty() {
+            return Ok(());
+        }
+        tokio::select! {
+            Some((connection, read)) = reading.next() => {
+                if read? {
+                    held.remove(&connection);
+                }
+            }
+            // Another connection need not wait for a slow `receive`.
+            () = turns.events_due.notified() => {}
+        }
     }
-    Ok(())
 }
 
 /// Lets `receive` read a request, and decides whether its event may start work. False when
