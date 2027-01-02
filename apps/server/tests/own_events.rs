@@ -89,8 +89,9 @@ fn runs(fx: &Fixture) -> Vec<RunRecord> {
 async fn every_space_has_polvos_own_events_and_keeps_them() {
     let fx = fixture();
     let listed = ok(&fx, "GET", "", None).await;
+    let extensions = listed["extensions"].as_array().unwrap();
     assert_eq!(
-        listed["extensions"][0],
+        *extensions.iter().find(|one| one["id"] == "polvo").unwrap(),
         json!({
             "id": "polvo", "title": "Polvo", "state": "connected",
             "credentials": [], "settings": [], "actions": [],
