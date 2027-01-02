@@ -47,6 +47,7 @@ export function WhoAnswers({
   const { defaultModel, noModel, connect } = useContext(ModelContext)
   const talks = way.stages.includes('try')
   const canAnswer = (agent: Agent) => !noModel && !!(agent.useDefault ? defaultModel.model : agent.model)
+  const nobody = !rules.open_to_everyone && !rules.senders.some((sender) => sender.allowed)
   const on = answer.events.map((event) => onFor(rules, event, answer.workflow))
   const current = on.find(Boolean)?.agent_id
   const [picked, setPicked] = useState<string>()
@@ -190,7 +191,16 @@ export function WhoAnswers({
             </>
           ) : (
             <>
-              <li>Polvo ignores it unless you allowed the account that set it off. You do that next, on the page of {title}.</li>
+              <li>
+                {nobody ? (
+                  <>
+                    <b>At first, nothing starts:</b> you have not allowed anyone yet. The next page, of {title}, shows
+                    who sent an event, with an Allow button.
+                  </>
+                ) : (
+                  'Polvo ignores it unless you allowed the account that set it off.'
+                )}
+              </li>
               <li>{agent.name} does what the file below says.</li>
             </>
           )}

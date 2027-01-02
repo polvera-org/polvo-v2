@@ -481,7 +481,7 @@ Every place where `api: 0` is shaped by Slack alone, or is known to be unfinishe
 
 **The setup, shaped by Slack.** What GitHub's needed and did not find:
 
-- **The second and third stage are about a person who writes a message and gets an answer.** Without `try` the page speaks of events and work instead of messages and answers. `try` can only wait for a sender who says "this is me", or for a run that is done, and a run that skipped is done as well. So GitHub has no `try`, and the owner goes to the allowlist without being led there.
+- **The second and third stage are about a person who writes a message and gets an answer.** Without `try` the page speaks of events and work instead of messages and answers. `try` can only wait for a sender who says "this is me", or for a run that is done, and a run that skipped is done as well. So GitHub has no `try`. While a workflow is on and nobody is allowed, the page of the extension says so and leads to the refused senders, for any extension that is not open to everyone.
 - **No part can ask for something that is no field of the connection,** such as the name of a repository. So there is no link to the page where its webhook is made: the text says the way.
 - **A secret that the owner makes up** has no button that makes one, and is not shown again when the service needs the same text in the next part.
 - **A part has one `link`,** and a field one `prefix`. GitHub's tokens start with `github_pat_` or `ghp_`, so the field names neither and takes any text.

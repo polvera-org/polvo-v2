@@ -2,6 +2,10 @@
 :is(.extension-page, .automations) :is(h1, h2, h3, strong):focus {
   outline: none;
 }
+/* The page leads here, and leaves some air above. */
+.event-lately {
+  scroll-margin-top: 14px;
+}
 /* A heading with the text that belongs to it. */
 .event-note {
   display: grid;
