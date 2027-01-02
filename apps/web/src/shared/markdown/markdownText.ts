@@ -99,6 +99,7 @@ export function writeBlock(node: JSONContent, original?: { node: EditorNode; tex
   const safe = writeSafely(node)
   const tree = treeOf(safe).children
   const tried = new Set<string>()
+  let nicest: string | undefined
   // The nicest way first. Reading a long block takes time, so each text is read once.
   for (const writer of [light, careful]) {
     const text = write(writer, node)
@@ -106,11 +107,15 @@ export function writeBlock(node: JSONContent, original?: { node: EditorNode; tex
     for (const separators of before ? [[lineBreak, spaces], [lineBreak], []] : [[]]) {
       const kept = before ? keepStyle(original!.text, before, text, separators) : text
       if (tried.has(kept)) continue
-      if (sameMarkdown(kept, tree, safe) && opensAgain(kept)) return kept
+      if (sameMarkdown(kept, tree, safe)) {
+        if (opensAgain(kept)) return kept
+        nicest ??= kept
+      }
       tried.add(kept)
     }
   }
-  return safe
+  // Where no writing opens as blocks, as with an empty item above a sub-list, the file keeps its style.
+  return nicest !== undefined && !opensAgain(safe) ? nicest : safe
 }
 
 /**

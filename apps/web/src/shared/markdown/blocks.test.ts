@@ -319,6 +319,18 @@ describe('a bare address', () => {
     expect(edited.save()).toBe('https://d.e\n')
   })
 
+  it.each(['https://a.b/cd\n', 'see www.a.b/cd now\n', 'me@a.bcd\n'])('is one link again after Enter inside it and Backspace: %j', (text) => {
+    const from = text.indexOf(text.match(/https|www|me@/)![0]) + 1
+    const address = text.trim().split(' ').find((word) => word.includes('.'))!
+    for (let cut = from + 1; cut < from + address.length; cut++) {
+      const edited = edit(text)
+      edited.editor.commands.setTextSelection(cut)
+      edited.editor.commands.splitBlock()
+      edited.editor.commands.joinBackward()
+      expect(edited.save(), `cut at ${cut}`).toBe(text)
+    }
+  })
+
   it('keeps its link when other words take its place', () => {
     const edited = edit('https://a.b\n')
     edited.editor.commands.setTextSelection({ from: 1, to: 12 })
@@ -357,6 +369,14 @@ describe('a list item that starts with a code block', () => {
     const again = edit(edited.save())
     expect(String(again.editor.state.doc)).toBe('doc(taskList(taskItem(paragraph, codeBlock("x()"))))')
   })
+})
+
+it('A list that no writing can open as blocks again keeps the style of its file', () => {
+  const edited = edit('- aa\n  - bb\n- cc\n\n  ```\n  x\n  ```\n- dd\n')
+  edited.caret('aa')
+  const to = edited.editor.state.selection.from
+  edited.editor.view.dispatch(edited.editor.state.tr.delete(to - 2, to))
+  expect(edited.save()).toBe('- \n  - bb\n- cc\n\n  ```\n  x\n  ```\n- dd\n')
 })
 
 describe('a code fence that was never closed', () => {
@@ -417,6 +437,10 @@ describe('undo and redo give back what was there', () => {
     ['two lists with other signs joined by Backspace', '5. aa\n6. bb\n\n5) ee\n6) ff\n', (edited) => {
       edited.editor.commands.setTextSelection(edited.editor.state.doc.child(0).nodeSize + 3)
       edited.editor.commands.joinBackward()
+    }],
+    ['an address typed before its line became a heading', '', ({ editor }) => {
+      editor.view.dispatch(editor.state.tr.insertText('open.com'))
+      editor.commands.setHeading({ level: 3 })
     }],
     ['a link that leads elsewhere on purpose', '[https://a.b/x](https://a.b/xy)\n', (edited) => type(edited, '/x', 'y')],
   ])('%s', (_, text, change) => {
