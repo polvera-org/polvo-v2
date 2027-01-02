@@ -294,18 +294,23 @@ pub async fn the_action_places() -> tokio::sync::MutexGuard<'static, ()> {
     PLACES.lock().await
 }
 
-/// RFC 2104, as Slack signs: `v0=` and the HMAC-SHA256 of `v0:<time>:<body>`.
+/// As Slack signs: `v0=` and the HMAC-SHA256 of `v0:<time>:<body>`.
 pub fn signature(secret: &str, time: i64, body: &[u8]) -> String {
+    let signed = [format!("v0:{time}:").as_bytes(), body].concat();
+    format!("v0={}", hmac_sha256(secret, &signed))
+}
+
+/// RFC 2104, as hex. Over the body alone, it is how GitHub and Cal.com sign.
+pub fn hmac_sha256(secret: &str, text: &[u8]) -> String {
     let mut key = [0u8; 64];
     key[..secret.len()].copy_from_slice(secret.as_bytes());
     let mut inner = Sha256::new();
     inner.update(key.map(|b| b ^ 0x36));
-    inner.update(format!("v0:{time}:"));
-    inner.update(body);
+    inner.update(text);
     let mut outer = Sha256::new();
     outer.update(key.map(|b| b ^ 0x5c));
     outer.update(inner.finalize());
-    format!("v0={}", hex::encode(outer.finalize()))
+    hex::encode(outer.finalize())
 }
 
 /// A request as a service sends it: no cookie, no bearer and no `Origin`.
