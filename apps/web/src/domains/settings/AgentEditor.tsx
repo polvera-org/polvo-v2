@@ -15,6 +15,17 @@ import { Button } from '../../ui/Button'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
+/** What a save sent: the agent with its fields, and the ticks. */
+type Sent = { agent: Agent; ticks: Tick[] }
+
+/** The edits that no save has sent. */
+function unsent(edits: Edits, sent?: Sent): Edits {
+  if (!sent) return edits
+  const fields = Object.entries(edits.fields).filter(([field, value]) => !same(value, sent.agent[field as keyof Agent]))
+  const ticks = edits.ticks.filter((t) => !sent.ticks.includes(t))
+  return fields.length || ticks.length ? { fields: Object.fromEntries(fields), ticks } : noEdits
+}
+
 type Props = {
   agents: Agent[]
   agent: Agent
@@ -52,29 +63,28 @@ export function AgentEditor(props: Props) {
   // One at a time: a rename gives the agent another id, and a second save would ask for the old one.
   const [saving, setSaving] = useState<Tick[]>()
   // What the last save sent, until the saved agent is there to compare with.
-  const [sent, setSent] = useState<{ agent: Agent; ticks: Tick[] }>()
+  const [sent, setSent] = useState<Sent>()
+  // A save that could not be read back stays on screen, but it is saved.
+  const pending = unsent(edits, sent)
+  const wanted = withEdits(agent, pending)
+  const wantedAccess = accessWith(spaces, pending.ticks)
   // Remounts the personality editor, which reads its value only once.
   const [reset, setReset] = useState(0)
   const isMain = agent.id === agents[0].id
   // While it saves, an edit that equals the old agent can be an undo of what was sent.
   const changed =
     !!saving ||
-    (!loaded && edits !== noEdits) ||
-    [...Object.keys(edits.fields), ...edits.ticks.map((t) => t.grant)].some(
-      (name) => !same(draft[name as keyof Agent], agent[name as keyof Agent]),
+    (!loaded && pending !== noEdits) ||
+    [...Object.keys(pending.fields), ...pending.ticks.map((t) => t.grant)].some(
+      (name) => !same(wanted[name as keyof Agent], agent[name as keyof Agent]),
     ) ||
-    spaces.some((s) => s.assigned !== access.includes(s.id))
+    spaces.some((s) => s.assigned !== wantedAccess.includes(s.id))
   // The saved agent now has every edit, so it is followed again.
-  if (!changed && edits !== noEdits) setEdits(noEdits)
+  if (!changed && !sent && edits !== noEdits) setEdits(noEdits)
   if (loaded && sent) {
     setSent(undefined)
     // What changed while it was saving is still to be saved.
-    setEdits((e) => ({
-      fields: Object.fromEntries(
-        Object.entries(e.fields).filter(([field, value]) => !same(value, sent.agent[field as keyof Agent])),
-      ),
-      ticks: e.ticks.filter((t) => !sent.ticks.includes(t)),
-    }))
+    setEdits((e) => unsent(e, sent))
   }
   const [soul, setSoul] = useState(agent.soul)
   if (soul !== agent.soul) {
@@ -82,9 +92,9 @@ export function AgentEditor(props: Props) {
     if (edits.fields.soul === undefined) setReset(reset + 1)
   }
   useEffect(() => {
-    if (changed) unsaved.set(key, edits)
+    if (changed) unsaved.set(key, pending)
     else unsaved.delete(key)
-  }, [key, changed, edits])
+  }, [key, changed, pending])
   const patch = (fields: Partial<Agent>) => {
     setSaved(undefined)
     setEdits((e) => ({ ...e, fields: { ...e.fields, ...fields } }))

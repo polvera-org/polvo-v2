@@ -87,6 +87,19 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
     for (const kind of ['skill', 'project', 'credential'])
       await expect(page.getByRole('button', { name: `Add ${kind}` })).toHaveCount(0)
   }
+  /** The read that follows the next save fails, until `answerAgain`. */
+  const saveWithoutReadBack = async () => {
+    const details = `**/api/v1/spaces/${space}`
+    // A save of the spaces also reads before it sends, and that read is answered.
+    let sent = false
+    const note = (request: { method: () => string }) => (sent ||= request.method() === 'PATCH')
+    page.on('request', note)
+    await page.route(details, (route) => (sent ? route.fulfill({ status: 500, json: {} }) : route.continue()))
+    await saveButton().click()
+    await expect(notLoaded()).toBeVisible()
+    page.off('request', note)
+    return { answerAgain: () => page.unroute(details) }
+  }
   /** Everything of an agent that starts from what it has now. */
   const expectNothingToEdit = async () => {
     await expect(role()).toBeHidden()
@@ -296,7 +309,7 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
       expect(await scoutIn(third)).toBe(true)
     })
 
-    test('nothing can be ticked or saved after its settings failed to load, and Try again brings them', async () => {
+    test('nothing can be ticked after its settings failed to load, and Try again brings them', async () => {
       await addSkill('epsilon')
       await api('PATCH', `/${space}/agents/scout`, { skills: ['epsilon'] })
       await shareFromSecond()
@@ -327,6 +340,31 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
       expect((await api('GET', `/${space}`)).agents.find((a: { id: string }) => a.id === 'scout').skills).toEqual([
         'epsilon',
       ])
+    })
+
+    test('a space that was saved is not taken away again after the editor was left', async () => {
+      await shareFromSecond()
+      await page.reload()
+      await settings(page, 'Agents')
+      const picks = page.locator('.agent-picks').getByRole('button')
+      await picks.filter({ hasText: 'Scout' }).click()
+      await access(named('Third'))
+      const { answerAgain } = await saveWithoutReadBack()
+      expect(await scoutIn(third)).toBe(false)
+      await picks.filter({ hasText: 'Polvo' }).click()
+      await shareFromSecond()
+      await answerAgain()
+      await tryAgain().click()
+      await expect(role()).toBeVisible()
+
+      await picks.filter({ hasText: 'Scout' }).click()
+      await expect(page.getByRole('button', { name: 'Space access' })).toContainText(named('Third'))
+      await expect(unsavedChanges()).toHaveCount(0)
+      await role().fill('Pilot')
+      await save(page)
+      // A space that it comes back to gives it another id, so it is known by its name.
+      const agents: { name: string }[] = (await api('GET', `/${third}`)).agents
+      expect(agents.map((agent) => agent.name)).toContainEqual(expect.stringMatching(/^Scout/))
     })
 
     test('the last space is not taken away: the server refuses, and the edit stays', async () => {
@@ -376,17 +414,35 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
 
   test('what was saved stays on screen when the read after the save fails', async () => {
     await start({})
+    await api('PATCH', `/${space}/agents/polvo`, { role: 'Lead' })
+    await expect(role()).toHaveValue('Lead')
     await role().fill('Captain')
-    const details = `**/api/v1/spaces/${space}`
-    await page.route(details, (route) => route.fulfill({ status: 500, json: {} }))
-    await saveButton().click()
-    await expect(notLoaded()).toBeVisible()
+    const { answerAgain } = await saveWithoutReadBack()
     await expect(saveButton()).toBeDisabled()
     await expect(role()).toHaveValue('Captain')
-    await page.unroute(details)
-    await tryAgain().click()
     await expect(page.getByText('Saved', { exact: true })).toBeVisible()
-    await expect(role()).toHaveValue('Captain')
+    await expect(unsavedChanges()).toHaveCount(0)
+    // What is typed now is not saved, also when it is what the agent had before the save.
+    await role().fill('Lead')
+    await expect(unsavedChanges()).toBeVisible()
+    await answerAgain()
+    await tryAgain().click()
+    await expect(notLoaded()).toHaveCount(0)
+    await expect(role()).toHaveValue('Lead')
+    await expect(unsavedChanges()).toBeVisible()
+    await save(page)
+    expect((await api('GET', `/${space}`)).agents[0].role).toBe('Lead')
+  })
+
+  test('a field that was saved is not unsaved again after the editor was left', async () => {
+    await start({})
+    await role().fill('Captain')
+    const { answerAgain } = await saveWithoutReadBack()
+    await settings(page, 'Space')
+    await answerAgain()
+    await api('PATCH', `/${space}/agents/polvo`, { role: 'Pilot' })
+    await settings(page, 'Agents')
+    await expect(role()).toHaveValue('Pilot')
     await expect(unsavedChanges()).toHaveCount(0)
   })
 
