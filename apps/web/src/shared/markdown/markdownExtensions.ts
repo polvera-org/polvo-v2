@@ -289,6 +289,11 @@ const AddressWords = Extension.create({
   name: 'addressWords',
   addProseMirrorPlugins: () => [
     new Plugin({
+      // Redo gives a document back as it was. Autolink would add to it.
+      filterTransaction: (tr) => {
+        if (isHistoryTransaction(tr)) tr.setMeta('preventAutolink', true)
+        return true
+      },
       appendTransaction: (transactions, { doc: before }, { doc, tr, schema }) => {
         if (!transactions.some((transaction) => transaction.docChanged) || transactions.some(isHistoryTransaction)) return null
         const mapping = new Mapping()

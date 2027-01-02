@@ -438,6 +438,10 @@ describe('undo and redo give back what was there', () => {
       edited.editor.commands.setTextSelection(edited.editor.state.doc.child(0).nodeSize + 3)
       edited.editor.commands.joinBackward()
     }],
+    ['an address typed before its line became a heading', '', ({ editor }) => {
+      editor.view.dispatch(editor.state.tr.insertText('open.com'))
+      editor.commands.setHeading({ level: 3 })
+    }],
     ['a link that leads elsewhere on purpose', '[https://a.b/x](https://a.b/xy)\n', (edited) => type(edited, '/x', 'y')],
   ])('%s', (_, text, change) => {
     const edited = edit(text)
