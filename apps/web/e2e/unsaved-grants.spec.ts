@@ -461,6 +461,30 @@ test.describe('What an agent is given, while an edit of it is not saved', () => 
     expect(main.soul).toMatch(/Be brief\..*Be kind\./s)
   })
 
+  test('Cancel waits for a running save, so what it sends is kept when the read after it fails', async () => {
+    await start({})
+    await role().fill('Captain')
+    let answer = () => {}
+    const held = new Promise<void>((done) => (answer = done))
+    await page.route('**/agents/polvo', async (route) => {
+      if (route.request().method() === 'PATCH') await held
+      await route.continue()
+    })
+    const readBack = saveWithoutReadBack()
+    const cancel = page.getByRole('button', { name: 'Cancel' })
+    // The save runs from here on.
+    await expect(saveButton()).toBeDisabled()
+    // Forced: a press does nothing here, and a plain click would wait until the button can be pressed.
+    await cancel.click({ force: true })
+    await expect(role()).toHaveValue('Captain')
+    await expect(cancel).toBeDisabled()
+    answer()
+    const { answerAgain } = await readBack
+    await expect(role()).toHaveValue('Captain')
+    await page.unroute('**/agents/polvo')
+    await answerAgain()
+  })
+
   test('a field that was saved is not unsaved again after the editor was left', async () => {
     await start({})
     await role().fill('Captain')

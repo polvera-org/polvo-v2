@@ -515,7 +515,8 @@ function SaveFooter({
         <>
           <small>Unsaved changes</small>
           <span className="spacer" />
-          <Button variant="quiet" onClick={cancel}>
+          {/* What is being sent cannot be taken back. */}
+          <Button variant="quiet" disabled={saving} onClick={cancel}>
             Cancel
           </Button>
         </>
