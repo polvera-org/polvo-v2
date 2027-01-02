@@ -38,15 +38,19 @@ pub async fn attach_project_handler(
     blocking(move || {
         let _adding = ADDING.lock().unwrap_or_else(PoisonError::into_inner);
         let typed = typed_folder(&req.local_path)?;
-        let missing: Vec<&Path> = typed.ancestors().filter(|path| !path.exists()).collect();
+        // Only what is made here may go after a refusal. A folder behind `new/..` looks missing until
+        // `new` is made.
+        let mut made: Vec<&Path> = typed.ancestors().collect();
+        made.reverse();
+        made.retain(|folder| std::fs::create_dir(folder).is_ok());
         let NewProject {
             probe,
             id: project_id,
             alias,
             is_known,
         } = check_new_project(&state, &space, &typed, req.alias.as_deref()).inspect_err(|_| {
-            // The check makes the folder. This removes only what is empty.
-            for folder in &missing {
+            // This removes only what is empty.
+            for folder in made.iter().rev() {
                 let _ = std::fs::remove_dir(folder);
             }
         })?;
@@ -106,7 +110,7 @@ struct NewProject {
     is_known: bool,
 }
 
-/// Creates the folder if it does not exist, and changes nothing else.
+/// Changes nothing. The folder exists by now, or could not be made.
 fn check_new_project(
     state: &AppState,
     space: &Space,

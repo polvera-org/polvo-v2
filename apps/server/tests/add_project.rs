@@ -79,6 +79,30 @@ async fn a_refusal_leaves_no_folder_behind_that_was_not_there() {
     assert!(empty.is_dir(), "it was there before");
 }
 
+// Until the request makes `new`, a path through `new/..` looks as if nothing is there.
+#[tokio::test]
+async fn a_refusal_keeps_an_empty_folder_reached_through_one_it_made() {
+    let fx = Fixture::new(0);
+    let keep = root(&fx).join("keep");
+    std::fs::create_dir(&keep).unwrap();
+
+    refused(&fx, &root(&fx).join("new/../keep"), "..").await;
+    assert!(keep.is_dir(), "it was there before");
+    assert!(!root(&fx).join("new").exists());
+}
+
+#[tokio::test]
+async fn a_refusal_keeps_an_empty_folder_reached_through_a_link() {
+    let fx = Fixture::new(0);
+    let kept = root(&fx).join("far/kept");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::os::unix::fs::symlink(root(&fx).join("far"), root(&fx).join("link")).unwrap();
+
+    refused(&fx, &root(&fx).join("new/../link/kept"), "..").await;
+    assert!(kept.is_dir(), "it was there before");
+    assert!(!root(&fx).join("new").exists());
+}
+
 /// The projects that the agents of the space list, by agent.
 async fn lists(fx: &Fixture) -> Value {
     let uri = format!("/api/v1/spaces/{}", fx.space_id);
