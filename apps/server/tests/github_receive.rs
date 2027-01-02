@@ -208,6 +208,39 @@ async fn a_long_comment_is_cut_and_says_so() {
     assert!(text.ends_with(&format!("\n\n{fits}")));
 }
 
+/// Strangers write titles, comments and the names of apps and teams, and can put characters into them
+/// that nobody sees on GitHub. What people see stays as it is.
+#[tokio::test]
+async fn an_event_has_no_invisible_characters() {
+    // The first ones go. Each of the others parts words, as a space does.
+    let gone = "\u{e0101}\u{fe00}\u{fe0f}\u{34f}\u{115f}\u{3164}\u{ffa0}\u{180b}\u{2800}";
+    let space = "\u{e0041}\u{200b}\u{2066}\u{202e}\u{1b}\u{0}";
+    let line = json!(format!("Crème{gone}{space}\n中文 🎉"));
+
+    let check = with(CHECK, &[("/check_suite/app/name", line.clone())]);
+    let check = received(&check).await.unwrap().text;
+    assert!(check.starts_with("The checks of Crème 中文 🎉 finished on "));
+
+    let title = with(REVIEW, &[("/pull_request/title", line.clone())]);
+    let title = received(&title).await.unwrap().text;
+    assert!(title.contains("Codertocat/Hello-World: Crème 中文 🎉\nhttps://"));
+
+    let mut team: Value = serde_json::from_str(REVIEW).unwrap();
+    team.as_object_mut().unwrap().remove("requested_reviewer");
+    team["requested_team"] = json!({ "id": 7, "name": line });
+    let team = received(&team.to_string()).await.unwrap().text;
+    assert!(team.starts_with("Codertocat asks Crème 中文 🎉 to review "));
+
+    // Lines and tabs of a comment stay. Only what is left counts for its length.
+    let said = format!(
+        "{}# Why\r\n\r\n- é{gone}: 中文 🎉\n\n\tcode  here",
+        gone.repeat(1_000)
+    );
+    let comment = with(COMMENT, &[("/comment/body", json!(said))]);
+    let comment = received(&comment).await.unwrap().text;
+    assert!(comment.ends_with("-492700400\n\n# Why\n\n- é: 中文 🎉\n\n\tcode  here"));
+}
+
 #[tokio::test]
 async fn a_ping_and_every_other_kind_and_action_are_dropped() {
     assert_eq!(received(PING).await, None);

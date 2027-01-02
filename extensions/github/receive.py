@@ -8,7 +8,9 @@ keys of the body. It answers with null to drop the request, or with the event:
   conversation  <id of the repository>#<number>: one for each issue or pull request.
   from          The id of the account that GitHub names as the sender, such as 21031067. It can be
                 a bot, or `ghost` (10137) for what nobody did.
-  text          Who did what and where, then the comment. Strangers write comments and titles.
+  text          Who did what and where, then the comment. Strangers write comments, titles and the
+                names of apps and teams: stranger_text.py cleans these. GitHub allows no such
+                characters in the names of accounts and repositories.
   data          Where it was: `repository` (owner/name) and `number`, and the `commit` of a check.
   restricted    Always true: only the allowlist starts work. What an agent writes with `gh` comes
                 back as an event, and nothing in the body tells it from a person's. With "Open
@@ -20,6 +22,8 @@ A comment that github.comment posted is dropped: its last line is the marker of 
 import json
 import re
 import sys
+
+from stranger_text import one_line, seen
 
 # The rest is on GitHub. Even if JSON writes each character as six bytes, the answer stays under
 # the 64 KiB that Polvo reads.
@@ -40,8 +44,9 @@ def check_finished(body):
     if not pulls:
         return None
     number = pulls[0]["number"]
+    app = one_line(suite["app"]["name"])
     text = (
-        f"The checks of {suite['app']['name']} finished on {place(body, 'pull request', number)}: "
+        f"The checks of {app} finished on {place(body, 'pull request', number)}: "
         f"{suite['conclusion']}.\n"
         f"Sender: {body['sender']['login']}\n"
         f"Commit: {suite['head_sha']}\n"
@@ -62,9 +67,10 @@ def repository_of(side):
 def review_requested(body):
     pull = body["pull_request"]
     reviewer = body.get("requested_reviewer") or body["requested_team"]
+    asked = one_line(reviewer.get("login") or reviewer["name"])
     text = (
-        f"{body['sender']['login']} asks {reviewer.get('login') or reviewer['name']} to review "
-        f"{place(body, 'pull request', pull['number'])}: {pull['title']}\n"
+        f"{body['sender']['login']} asks {asked} to review "
+        f"{place(body, 'pull request', pull['number'])}: {one_line(pull['title'])}\n"
         f"{pull['html_url']}"
     )
     # The same reviewer can be asked again later.
@@ -79,6 +85,7 @@ def commented(body):
     # Only the last line: a person who quotes such a comment is still heard.
     if MARKER.fullmatch(said.rstrip().rpartition("\n")[2]):
         return None
+    said = seen(said)
     if len(said) > MAX_COMMENT_CHARS:
         said = f"{said[:MAX_COMMENT_CHARS]}\n\n(The comment was longer. Polvo cut the rest.)"
     text = (

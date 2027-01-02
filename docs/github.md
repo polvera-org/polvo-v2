@@ -53,14 +53,14 @@ Without a public address, the page sets up the token alone: the actions work, an
   - reviews, and comments on a line of code;
   - edits of a comment, and deleted ones.
 - **The kind comes from the body.** GitHub names it in the header `x-github-event`, which is not signed. The keys of the signed body and its `action` tell the three apart.
-- **The text** holds who did what, the address on GitHub, and the comment or the title of the pull request. A comment is cut at 8,000 characters. The description of a pull request is not in it.
+- **The text** holds who did what, the address on GitHub, and the comment or the title of the pull request. A comment is cut at 8,000 characters. The description of a pull request is not in it. What other people write in it, such as the comment, the title and the name of an app or a team, comes without characters that nobody sees on GitHub.
 - **The `data`** is `repository` (`owner/name`) and `number`, and for a check the `commit`.
 
 ## The two actions
 
 An agent calls them with `run_action`; a workflow runs them as `action` steps. Both take `repository` (`owner/name`) and `number`. Without the two, in a run that an event of GitHub started, they use those of the event.
 
-**`github.read-pull-request`** answers with `title`, `text` (the description, cut at 6,000 characters), `url`, `state` (`open`, `closed` or `merged`), `draft`, `author`, `own` (it is of the token's account), `branch`, `commit` (the last one) and `checks`. Other people can write the title, the text and the names of the branch, the workflows, the jobs and the steps. All of it comes without characters that nobody sees on GitHub, which could hide words for the agent. The title is one line, and each of the names is one line of at most 100 characters. In `checks`:
+**`github.read-pull-request`** answers with `title`, `text` (the description, cut at 6,000 characters), `url`, `state` (`open`, `closed` or `merged`), `draft`, `author`, `own` (it is of the token's account), `branch`, `commit` (the last one) and `checks`. Other people can write the title, the text and the names of the branch, the workflows, the jobs and the steps. All of it comes without characters that nobody sees on GitHub. The title is one line, and each of the names is one line of at most 100 characters. In `checks`:
 
 - `state` is `failed` as soon as one job failed, also while others run. Else it is `running`, `passed`, `stopped` (cancelled, or waiting for a person) or `none`.
 - `failed` has the first 20 failed jobs: `check` (workflow and job), `step` and `log`, the page of the job with its log. `failed_in_all` counts them all.

@@ -8,8 +8,7 @@ Both read of the call (docs/github.md has the same list):
 `read` answers with the pull request, whether it is of the token's own account, and how the jobs of
 GitHub Actions on its last commit ended. A token with fine-grained rights cannot read the checks of
 other apps: GitHub's Checks API takes none. Whoever opened the pull request wrote its title, text and
-branch, and can name its workflows, jobs and steps. All of these come without characters that nobody
-sees, which could hide words from the people who read them on GitHub.
+branch, and can name its workflows, jobs and steps. stranger_text.py cleans all of these.
 
   input.only_unreported_failure  True: skip, unless there is a failure to report. That is an open
                     pull request of the token's own account, with a failed job on its last commit,
@@ -39,6 +38,8 @@ import sys
 import urllib.error
 import urllib.request
 
+from stranger_text import one_line, seen
+
 # Only a test sets this, to a server of its own. A sandbox gets no variable of a space.
 API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 # GitHub takes 65,536 characters in a comment. The marker needs a few.
@@ -53,11 +54,6 @@ AT_ENTITY = re.compile(r"&#0*64(?!\d);?|&#x0*40(?![\da-f]);?|&commat;", re.I | r
 # An `@` that can name someone. After a letter or a digit it does not, as in `checkout@v4`, unless they
 # end an entity without its semicolon: in HTML, `&#32@x` shows as ` @x`.
 AT = re.compile(r"(?<![a-z0-9])@|(&#?[a-z0-9]+)@", re.I | re.A)
-# What nobody sees, though Python calls it printable: variation selectors, fillers and the empty Braille
-# pattern.
-UNSEEN = re.compile(
-    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
-)
 
 FAILED = ("failure", "timed_out", "startup_failure")
 PASSED = ("success", "neutral", "skipped")
@@ -196,16 +192,6 @@ def failures_and_state(github, repository, commit):
     else:
         state = "passed" if all(end in PASSED for end in ends) else "stopped"
     return failed, state
-
-
-def seen(text):
-    """What a stranger wrote, without characters that nobody sees. Its lines and tabs stay."""
-    text = UNSEEN.sub("", text or "").replace("\r\n", "\n")
-    return "".join(char if char.isprintable() or char in "\n\t" else " " for char in text)
-
-
-def one_line(text):
-    return " ".join(seen(text).split())
 
 
 def name(text):

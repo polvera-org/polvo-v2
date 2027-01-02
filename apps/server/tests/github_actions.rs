@@ -221,10 +221,10 @@ async fn names_are_one_short_line_and_a_long_answer_keeps_the_failed_jobs() {
     assert!(usual["text"].as_str().unwrap().len() > 1_000);
 }
 
-/// Whoever opens a pull request can hide words in it from the people who read it, and an agent would
-/// read them. What people see stays as it is.
+/// Whoever opens a pull request can put characters into it that nobody sees on GitHub. What people see
+/// stays as it is.
 #[tokio::test]
-async fn an_agent_reads_nothing_that_people_do_not_see() {
+async fn a_pull_request_has_no_invisible_characters() {
     // Words written in variation selectors, then in tag characters, and others without a shape.
     let hidden =
         "\u{e0101}\u{e01ef}\u{fe00}\u{fe0f}\u{34f}\u{115f}\u{3164}\u{ffa0}\u{180b}\u{2800}";
