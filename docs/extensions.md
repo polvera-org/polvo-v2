@@ -316,7 +316,7 @@ It must print `null` to drop the request, or one object:
 
 **At most two `receive` run at once in the whole server,** apart from the two actions, and never two of one connection: its events keep their order. So a slow `receive` delays the later events of its own connection, by up to 15 seconds and the start of a sandbox for each request. Two slow ones delay those of every space: only parse in it.
 
-**When it fails** (an error, a refused answer, the time limit), the request is dropped, and the settings page shows the reason as the last error, in at most 400 characters. When it could not run at all, the request waits, with the later ones of its connection, and is tried again within a minute. That is when the sandbox did not start, and also when the extension cannot be read: a broken manifest, a folder that is gone, or no `receive` in it.
+**When it fails** (an error, a refused answer, the time limit), the request is dropped, and the settings page shows the reason as the last error, in at most 400 characters. When it could not run at all, the request waits, with the later ones of its connection, and is tried again within a minute, or later when both places for a `receive` are taken then. That happens when the sandbox did not start, and also when the extension cannot be read: a broken manifest, a folder that is gone, or no `receive` in it.
 
 **A dropped request leaves no trace on the page:** no last event, no error and no refused sender. The service shows the `200` it got. So a guide for an extension should say what `receive` drops, as [GitHub's](github.md#when-nothing-comes) does.
 

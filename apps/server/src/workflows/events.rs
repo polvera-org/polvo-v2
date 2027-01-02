@@ -15,7 +15,6 @@ use chrono::{TimeDelta, Utc};
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 use sandcrab_workflow::{RunFilter, RunId, RunRecord};
-use tokio::time::{Instant, interval_at};
 use tracing::error;
 
 use super::{ApprovedWorkflow, approved_workflow, event_of, event_origin, origin_of, start_run};
@@ -90,12 +89,22 @@ pub(super) fn save_events(
 /// Works on the saved events for as long as the server runs. Start it once, after `resume`. It must
 /// be the only one on a data folder: nothing stops two workers from starting the same run twice.
 pub async fn dispatch_events(turns: Turns) {
-    loop {
-        if let Err(err) = dispatch(&turns).await {
-            error!(error = %format!("{err:#}"), "failed to work on the received events");
+    let work = async {
+        loop {
+            if let Err(err) = dispatch(&turns).await {
+                error!(error = %format!("{err:#}"), "failed to work on the received events");
+            }
+            turns.events_due.notified().await;
         }
-        let _ = tokio::time::timeout(LOOK_AGAIN, turns.events_due.notified()).await;
-    }
+    };
+    // Beside the work, so that nothing in it starts the time again.
+    let look_again = async {
+        loop {
+            tokio::time::sleep(LOOK_AGAIN).await;
+            turns.events_due.notify_one();
+        }
+    };
+    tokio::join!(work, look_again);
 }
 
 /// Does all that can be done now.
@@ -107,7 +116,6 @@ async fn dispatch(turns: &Turns) -> Result<()> {
     let mut held = HashSet::new();
     let mut could_not_run = Vec::new();
     let mut reading = FuturesUnordered::new();
-    let mut look_again = interval_at(Instant::now() + LOOK_AGAIN, LOOK_AGAIN);
     loop {
         start_next_runs(turns)?;
         for request in storage.first_unread_requests()? {
@@ -133,8 +141,6 @@ async fn dispatch(turns: &Turns) -> Result<()> {
                     held.remove(&connection);
                 }
             }
-            // The other connections may have work without an end, and nothing that wakes the worker.
-            _ = look_again.tick() => turns.events_due.notify_one(),
         }
     }
 }

@@ -465,16 +465,28 @@ async fn a_wake_up_tries_a_receive_that_could_not_run_again_while_another_one_ru
     slack.all_done(3).await;
 }
 
-/// Nothing wakes the worker here, and its reads never stop: each ends at the time limit of `receive`,
-/// and another one waits. The clock jumps, so the test takes no minute.
 #[tokio::test]
 async fn a_receive_that_could_not_run_is_tried_within_a_minute_also_when_another_one_always_runs() {
+    let slack = tried_within_a_minute_beside(6).await;
+    assert_eq!(slack.states()[5..], ["received", "received"]);
+}
+
+#[tokio::test]
+async fn a_receive_that_could_not_run_is_tried_within_a_minute_also_when_the_other_ones_end_before()
+{
+    tried_within_a_minute_beside(3).await;
+}
+
+/// Slack's `receive` cannot run at first, while GitHub has `others` requests to read. Nothing wakes
+/// the worker, and each read of GitHub ends at the time limit of `receive`. The clock jumps to just
+/// after a minute, so this takes none.
+async fn tried_within_a_minute_beside(others: usize) -> Slack {
     let _places = BOTH_PLACES.lock().await;
     let slack = Slack::new(5).await;
     let github = slack.connect_github().await;
     let of_github = slack.hold_slow("github");
     slack.send(&event("E1", "C1:17", "U1")).await;
-    for id in 0..6 {
+    for id in 0..others {
         slack.send_to(&github, &format!("slow {id}"), 0).await;
     }
     let manifest = (slack.fx.services.data_dir).join("extensions/slack/extension.yaml");
@@ -490,15 +502,19 @@ async fn a_receive_that_could_not_run_is_tried_within_a_minute_also_when_another
     std::fs::write(&manifest, good).unwrap();
 
     for read in 1..=4 {
-        of_github.started().await;
-        std::fs::remove_file(of_github.0.join("started")).unwrap();
+        if read <= others {
+            of_github.started().await;
+            std::fs::remove_file(of_github.0.join("started")).unwrap();
+        }
         tokio::time::pause();
         tokio::time::advance(Duration::from_secs(16)).await;
         tokio::time::resume();
-        wait_until(SOON, || slack.states()[read] == "done").await;
+        if read <= others {
+            wait_until(SOON, || slack.states()[read] == "done").await;
+        }
     }
     wait_until(Duration::from_secs(10), || slack.states()[0] == "done").await;
-    assert_eq!(slack.states()[5..], ["received", "received"]);
+    slack
 }
 
 #[tokio::test]
