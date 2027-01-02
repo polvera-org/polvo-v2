@@ -71,8 +71,8 @@ test('the section says what an extension is, and each installed one shows its st
   const intro = page.getByText('An extension gives the agents and workflows of this space actions')
   await expect(row('Slack')).toContainText('slack.post')
   await expect(row('Slack')).toContainText('Not connected')
-  // Polvo's schedules and tasks are no other service: they are the page Automations.
-  await expect(page.locator('.extension-list').getByRole('button')).toHaveCount(1)
+  // Beside it is GitHub. Polvo's schedules and tasks are no other service: they are the page Automations.
+  await expect(page.locator('.extension-list').getByRole('button')).toHaveCount(2)
   await expect(intro).not.toContainText('None is installed.')
   await shots(page, 'extensions-new-space')
   // Slack describes its setup. Without a public address a space can post, with the bot token alone.

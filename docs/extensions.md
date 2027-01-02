@@ -24,7 +24,7 @@ extensions/slack/
 - **No links at the top.** If `extensions/<id>` or its `extension.yaml` is a link, the extension is listed with that as its error and nothing of it runs. A link inside the folder is followed in the sandbox, which holds only the folder ([`extensions/mod.rs`](../apps/server/src/extensions/mod.rs), `load`).
 - **The manifest is read at each use:** each call of an action, each request, each look at the settings page. A change needs no restart.
 - **No agent's sandbox mounts `extensions/`.** The owner puts the folder there, on the machine.
-- **`extensions/slack` is Polvo's.** Each start writes it again, whole ([The folder is Polvo's](slack.md#the-folder-is-polvos)). A copy under another name is yours.
+- **`extensions/slack` and `extensions/github` are Polvo's.** Each start writes them again, whole ([The folder is Polvo's](slack.md#the-folder-is-polvos)). A copy under another name is yours. [GitHub](github.md) is the smaller example: a manifest and a `receive.py`, with no action and no setup.
 
 ## The manifest
 
@@ -50,7 +50,7 @@ extensions/slack/
 
 **When it is wrong,** except for a mistake in `setup`, the whole extension is refused with one sentence that names the key, such as ``unknown field `page` `` or ``extension.yaml has `api: 1`, and this Polvo reads only `api: 0` ``. The settings page lists the extension with that sentence, a call of one of its actions fails with it, and a webhook request for it gets `401` with the reason in the server's log. The checks and their words are in `read_manifest` and its tests in [`extensions/mod.rs`](../apps/server/src/extensions/mod.rs).
 
-[Slack's manifest](../extensions/slack/extension.yaml) uses every key but `signature_header`.
+[Slack's manifest](../extensions/slack/extension.yaml) uses every key but `signature_header`, which [GitHub's](../extensions/github/extension.yaml) has.
 
 ## The setup
 
@@ -160,7 +160,7 @@ Read each with a fallback, and ignore keys you do not know: Polvo may add some. 
   ```
 
   The manifest says where the signature is and nothing else. A service that signs in another way needs a new scheme in the core.
-- **With `hmac-sha256` a request never gets too old,** because the service signs no time. Polvo knows a repeat by its signature and by the `id` of its event, each for two days at least. After that, someone who has a copy of a signed request and the address can send it again, and it starts the same work again. The same body is the same request, whatever its other headers say: when the service delivers it once more within that time, also because `receive` failed on it, Polvo answers `200` and does nothing.
+- **With `hmac-sha256` a request never gets too old,** because the service signs no time. Polvo knows a repeat by its signature and by the `id` of its event, each for two days at least. After that, someone who has a copy of a signed request and the address can send it again, and it starts the same work again. The same body is the same request, whatever its other headers say: when the service delivers it once more within that time, also because `receive` failed on it, Polvo answers `200` and does nothing. So GitHub's **Redeliver** does nothing for two days: only a new event does ([GitHub](github.md#when-nothing-comes)).
 - **What the route refuses gets one answer,** `401` with the text `unauthorized`: an unknown token, an extension that cannot be read or has no `webhook`, a missing secret, a signature that is missing, sent twice or wrong, a wrong time, a body that is not UTF-8.
 - **Some requests are refused before the route,** with other answers. The check that every request to Polvo passes ([`http/security.rs`](../apps/server/src/http/security.rs), `check_request_source`) comes first, in this order, also for a request that is signed correctly:
 
@@ -203,6 +203,12 @@ It must print `null` to drop the request, or one object:
 **At most two `receive` run at once in the whole server,** apart from the two actions, and never two of one connection: its events keep their order. So a slow `receive` delays the later events of its own connection, by up to 15 seconds and the start of a sandbox for each request. Two slow ones delay those of every space: only parse in it.
 
 **When it fails** (an error, a refused answer, the time limit), the request is dropped, and the settings page shows the reason as the last error, in at most 400 characters. When it could not run at all, the request waits, with the later ones of its connection, and is tried again within a minute. That is when the sandbox did not start, and also when the extension cannot be read: a broken manifest, a folder that is gone, or no `receive` in it.
+
+**A dropped request leaves no trace on the page:** no last event, no error and no refused sender. The service shows the `200` it got. So a guide for an extension should say what `receive` drops, as [GitHub's](github.md#when-nothing-comes) does.
+
+**When the service names the kind of event in a header,** tell the kinds apart by the keys of the signed body. [GitHub's `receive.py`](../extensions/github/receive.py) does, and makes the event's `id` from the body too.
+
+**When an agent can write to the service,** what it writes may come back as an event and start the next answer. Drop it if the request says that it is the agent's, as Slack's does. If nothing says so, answer `restricted: true`, as GitHub's does: then only the allowlist starts work.
 
 [`receive.py`](../extensions/slack/receive.py) is 95 lines; [What is read of a message](slack.md#what-is-read-of-a-message) says what it makes of Slack's requests. Two of its lines come from the 64 KiB: it cuts the `text` at 60 KiB and leaves the rest for the other keys, since an answer over the limit fails and the event is lost. And it writes JSON as UTF-8 (`ensure_ascii=False`), because a `\u` escape takes six bytes of the limit for one character.
 
@@ -263,7 +269,7 @@ From quick to whole:
    # {"event": "slack.mention", "id": "Ev1", "conversation": "C1:1.2", "from": "U1", "text": "hi", "data": {"channel": "C1", "thread": "1.2"}, "restricted": true}
    ```
 
-2. **Through Polvo's own checks, with a stand-in for the sandbox.** `POLVO_SANDBOX_COMMAND` names a program that runs in place of every sandbox of Polvo's own jobs: it gets `<guest folder>=<host folder>` for each folder, then `--` and what to run. [`fake_action_sandbox.sh`](../apps/server/tests/fixtures/fake_action_sandbox.sh) runs the program on the host, in the extension's folder. With it, `run_action` and `run_receive` apply the limits, the masking and the checks of the answer: [`tests/slack_extension.rs`](../apps/server/tests/slack_extension.rs) and [`tests/slack_receive.rs`](../apps/server/tests/slack_receive.rs) are the models.
+2. **Through Polvo's own checks, with a stand-in for the sandbox.** `POLVO_SANDBOX_COMMAND` names a program that runs in place of every sandbox of Polvo's own jobs: it gets `<guest folder>=<host folder>` for each folder, then `--` and what to run. [`fake_action_sandbox.sh`](../apps/server/tests/fixtures/fake_action_sandbox.sh) runs the program on the host, in the extension's folder. With it, `run_action` and `run_receive` apply the limits, the masking and the checks of the answer: [`tests/slack_extension.rs`](../apps/server/tests/slack_extension.rs) and [`tests/slack_receive.rs`](../apps/server/tests/slack_receive.rs) are the models. [`tests/github_receive.rs`](../apps/server/tests/github_receive.rs) does it with the service's own example bodies.
 3. **A stand-in for the service.** The action needs an address to call. `post.py` reads `SLACK_API_URL` for that, and [`tests/support/fake_slack.rs`](../apps/server/tests/support/fake_slack.rs) is a small server that answers as Slack does. This works only under the stand-in for the sandbox, which passes the server's variables on. A real sandbox gets none.
 4. **A signed request by hand.** `signature` in [`tests/support/mod.rs`](../apps/server/tests/support/mod.rs) signs a body as `slack-v0` wants, and `signed_request` next to it builds the request around that signature. `hmac_sha256` there signs a body alone, as `hmac-sha256` wants; [`tests/event_dispatch.rs`](../apps/server/tests/event_dispatch.rs) sends it through the webhook route to a run.
 5. **In the browser:** the server with `--runtime scripted` on a fresh data folder, with `POLVO_SANDBOX_COMMAND` set, and the extension's folder in `extensions/` of that data folder. [`e2e/extension-events.spec.ts`](../apps/web/e2e/extension-events.spec.ts) does this with a made-up extension. The page shows the webhook address, and so the token, only with `--public-url`; the spec reads the token from the database.
@@ -272,7 +278,7 @@ None of these is a real sandbox. The one test that is, [`tests/live_extension_ac
 
 ## Polvo's own extension and schedules
 
-A second extension comes with Polvo: [`extensions/polvo/`](../extensions/polvo/extension.yaml). It is for the events that the server raises itself, and it is the one exception to the rules above. It is how they are stored, not how they are shown: the owner finds them on the page **Automations** in the left strip, and the list in Settings, Extensions leaves `polvo` out.
+One more extension comes with Polvo: [`extensions/polvo/`](../extensions/polvo/extension.yaml). It is for the events that the server raises itself, and it is the one exception to the rules above. It is how they are stored, not how they are shown: the owner finds them on the page **Automations** in the left strip, and the list in Settings, Extensions leaves `polvo` out.
 
 It raises `polvo.task-done` ([when, and when not](workflows/README.md#a-run-that-an-event-starts)) and an event for each schedule ([At a time](workflows/README.md#at-a-time)). Each of these events has its own limit of 60 runs an hour in a space, unlike those of another extension, which share one: no outsider sends them, so many tasks done at once use up only `polvo.task-done`'s, and a schedule that is due in that hour still starts.
 
@@ -292,7 +298,7 @@ Every place where `api: 0` is shaped by Slack alone, or is known to be unfinishe
 1. **The name of the folder is in the code.** A renamed copy must change `action: slack.post` in its workflows, the event names in `receive.py` and the `"slack."` in `post.py` ([The folder is Polvo's](slack.md#the-folder-is-polvos)). A program is not told its own id.
 2. **Two signing schemes.** `slack-v0` is Slack's alone: its headers, what is signed and the setup challenge. `hmac-sha256` fits every service that signs the raw body and sends the signature as hex. One that signs in another way, such as with a time of its own, needs a change of the core.
 3. **Unsigned webhooks are not possible.** `events` needs `webhook`, except for `polvo`, and `webhook` needs a scheme and a secret. Whether to take a service that does not sign is open.
-4. **`receive` sees only the headers of the signature and `content-type`.** A service that says the kind of event in a header cannot tell `receive`.
+4. **`receive` sees only the headers of the signature and `content-type`.** A service that says the kind of event in a header cannot tell `receive`. GitHub does, and its three events can be told apart by the body.
 5. **One request is one event.** `receive` answers one object or `null`. A service that sends several events in one request cannot be read.
 6. **Every event needs a person and a conversation.** `from` and `conversation` must not be empty, and an event without a sender starts nothing. An event that no person sent, such as a booking, has to make both up.
 7. **The answer to a request is fixed:** `200` with no body, or Slack's challenge. A service that wants something in the answer gets nothing.
