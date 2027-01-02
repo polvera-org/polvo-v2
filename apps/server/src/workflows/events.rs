@@ -102,8 +102,9 @@ async fn dispatch(turns: &Turns) -> Result<()> {
     let storage = &turns.storage;
     storage.delete_done_events(Utc::now() - KNOWN_FOR)?;
     // One request of a connection at a time, so its events keep their order and a repeat finds the
-    // first. A connection whose `receive` cannot run now stays here until the next look.
+    // first. A connection whose `receive` could not run stays here too, until the next wake-up.
     let mut held = HashSet::new();
+    let mut could_not_run = Vec::new();
     let mut reading = FuturesUnordered::new();
     loop {
         start_next_runs(turns)?;
@@ -120,10 +121,16 @@ async fn dispatch(turns: &Turns) -> Result<()> {
             Some((connection, read)) = reading.next() => {
                 if read? {
                     held.remove(&connection);
+                } else {
+                    could_not_run.push(connection);
                 }
             }
             // Another connection need not wait for a slow `receive`.
-            () = turns.events_due.notified() => {}
+            () = turns.events_due.notified() => {
+                for connection in could_not_run.drain(..) {
+                    held.remove(&connection);
+                }
+            }
         }
     }
 }
