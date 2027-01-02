@@ -361,3 +361,53 @@ async fn refuse_the_link(write: &str) {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(!tmp.path().join("two/agents/ada").exists());
 }
+
+#[tokio::test]
+async fn a_space_does_not_load_while_the_spaces_of_its_agents_cannot_be_read() {
+    let h = Server::new(10);
+    let tmp = TempDir::new().unwrap();
+    let one = create_space(&h, &tmp.path().join("one"), "One").await;
+    let two = create_space(&h, &tmp.path().join("two"), "Two").await;
+    let uri = format!("/api/v1/spaces/{}", one.id);
+    let share = serde_json::json!({ "space_ids": [one.id, two.id] });
+    let polvo = format!("{uri}/agents/polvo");
+    let (status, body) = h.http("PATCH", &polvo, Some(share)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let db = rusqlite::Connection::open(h.services.data_dir.join("polvo.sqlite3")).unwrap();
+
+    // The profile of the agent, then the links of that profile, then the other space.
+    for (damage, repair) in [
+        (
+            "ALTER TABLE space_agent_links RENAME TO lost",
+            "ALTER TABLE lost RENAME TO space_agent_links",
+        ),
+        (
+            "ALTER TABLE space_agent_links RENAME COLUMN last_synced_revision TO lost",
+            "ALTER TABLE space_agent_links RENAME COLUMN lost TO last_synced_revision",
+        ),
+        (
+            "UPDATE spaces SET is_clone = 'lost' WHERE name = 'Two'",
+            "UPDATE spaces SET is_clone = 0 WHERE name = 'Two'",
+        ),
+    ] {
+        db.execute_batch(damage).unwrap();
+        let (status, body) = h.http("GET", &uri, None).await;
+        assert_eq!(
+            status,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "{damage}: {body}"
+        );
+        let message = body["error"]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with("Polvo could not read in which spaces the agents are: "),
+            "{message}"
+        );
+
+        db.execute_batch(repair).unwrap();
+        let (status, body) = h.http("GET", &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let space: SpaceDetailResponse = serde_json::from_value(body).unwrap();
+        let assigned = space.memberships[0].spaces.iter().filter(|s| s.assigned);
+        assert_eq!(assigned.count(), 2);
+    }
+}
