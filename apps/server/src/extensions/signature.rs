@@ -1,13 +1,13 @@
 //! Pure webhook signature verification and post-check challenge extraction.
 //!
 //! Only [`verify_webhook`] can build a [`VerifiedWebhook`], so a caller cannot read a setup
-//! challenge until the signature and timestamp checks have passed.
+//! challenge until the checks of its scheme have passed.
 
 use std::fmt;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use http::HeaderMap;
+use http::{HeaderMap, HeaderName};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -23,11 +23,11 @@ const MAX_CHALLENGE_BYTES: usize = 1024;
 const SLACK_SIGNATURE_HEADER: &str = "x-slack-signature";
 const SLACK_TIMESTAMP_HEADER: &str = "x-slack-request-timestamp";
 
-/// A webhook request whose signature and timestamp have been verified.
+/// A webhook request that passed the checks of its scheme.
 ///
 /// Only [`verify_webhook`] creates one, so methods on this type — including [`Self::challenge`] —
 /// cannot run before verification succeeds.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct VerifiedWebhook<'a> {
     signing: WebhookSigning,
     body: &'a [u8],
@@ -41,8 +41,8 @@ pub struct VerifiedWebhook<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignatureError {
     MissingSecret,
-    MissingHeader(&'static str),
-    DuplicateHeader(&'static str),
+    MissingHeader(String),
+    DuplicateHeader(String),
     InvalidTimestamp,
     TimestampOutOfWindow,
     InvalidSignature,
@@ -65,8 +65,8 @@ impl fmt::Display for SignatureError {
 
 impl std::error::Error for SignatureError {}
 
-/// Checks a raw webhook request's timestamp (within [`MAX_TIMESTAMP_DRIFT`]) and HMAC-SHA256
-/// signature over the exact raw body bytes.
+/// Checks a raw webhook request as `signing` says: an HMAC-SHA256 signature over the exact raw body
+/// bytes, and with `slack-v0` also over a timestamp (within [`MAX_TIMESTAMP_DRIFT`]).
 pub fn verify_webhook<'a>(
     signing: WebhookSigning,
     secret: &str,
@@ -77,8 +77,11 @@ pub fn verify_webhook<'a>(
     if secret.is_empty() {
         return Err(SignatureError::MissingSecret);
     }
-    let signature = match signing {
+    let signature = match &signing {
         WebhookSigning::SlackV0 => verify_slack_v0(secret, headers, body, now)?,
+        WebhookSigning::HmacSha256 { signature_header } => {
+            verify_hmac_sha256(secret, signature_header, headers, body)?
+        }
     };
     Ok(VerifiedWebhook {
         signing,
@@ -93,15 +96,16 @@ impl<'a> VerifiedWebhook<'a> {
         self.body
     }
 
-    /// The names of the headers that hold the signature and the time.
-    pub fn signed_headers(&self) -> [&'static str; 2] {
-        match self.signing {
-            WebhookSigning::SlackV0 => [SLACK_SIGNATURE_HEADER, SLACK_TIMESTAMP_HEADER],
+    /// The names of the headers that hold the signature and, if one is signed, the time.
+    pub fn signed_headers(&self) -> Vec<&str> {
+        match &self.signing {
+            WebhookSigning::SlackV0 => vec![SLACK_SIGNATURE_HEADER, SLACK_TIMESTAMP_HEADER],
+            WebhookSigning::HmacSha256 { signature_header } => vec![signature_header.as_str()],
         }
     }
 
     /// The signature that was checked, as text. The same request sent again has the same one,
-    /// and a request with another body or another time has another.
+    /// and a request with another body or another signed time has another.
     pub fn delivery_key(&self) -> String {
         hex::encode(self.signature)
     }
@@ -111,6 +115,7 @@ impl<'a> VerifiedWebhook<'a> {
     pub fn challenge(&self) -> Option<String> {
         match self.signing {
             WebhookSigning::SlackV0 => slack_url_verification_challenge(self.body),
+            WebhookSigning::HmacSha256 { .. } => None,
         }
     }
 }
@@ -144,13 +149,34 @@ fn verify_slack_v0(
     let hex_sig = signature_str
         .strip_prefix("v0=")
         .ok_or(SignatureError::InvalidSignature)?;
-    let mut provided = [0u8; 32];
-    hex::decode_to_slice(hex_sig, &mut provided).map_err(|_| SignatureError::InvalidSignature)?;
-
     let expected = hmac_sha256(
         secret.as_bytes(),
         &[b"v0:", timestamp_str.as_bytes(), b":", body],
     );
+    check_hex(hex_sig, expected)
+}
+
+fn verify_hmac_sha256(
+    secret: &str,
+    signature_header: &HeaderName,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<[u8; 32], SignatureError> {
+    let signature_str = single_header(
+        headers,
+        signature_header.as_str(),
+        SignatureError::InvalidSignature,
+    )?;
+    let hex_sig = signature_str
+        .strip_prefix("sha256=")
+        .unwrap_or(signature_str);
+    check_hex(hex_sig, hmac_sha256(secret.as_bytes(), &[body]))
+}
+
+/// Gives `expected` back when `hex_sig` is its hex. Compares in constant time.
+fn check_hex(hex_sig: &str, expected: [u8; 32]) -> Result<[u8; 32], SignatureError> {
+    let mut provided = [0u8; 32];
+    hex::decode_to_slice(hex_sig, &mut provided).map_err(|_| SignatureError::InvalidSignature)?;
     if !bool::from(expected.ct_eq(&provided)) {
         return Err(SignatureError::InvalidSignature);
     }
@@ -159,15 +185,15 @@ fn verify_slack_v0(
 
 fn single_header<'a>(
     headers: &'a HeaderMap,
-    name: &'static str,
+    name: &str,
     non_utf8: SignatureError,
 ) -> Result<&'a str, SignatureError> {
     let mut values = headers.get_all(name).iter();
     let Some(first) = values.next() else {
-        return Err(SignatureError::MissingHeader(name));
+        return Err(SignatureError::MissingHeader(name.into()));
     };
     if values.next().is_some() {
-        return Err(SignatureError::DuplicateHeader(name));
+        return Err(SignatureError::DuplicateHeader(name.into()));
     }
     first.to_str().map_err(|_| non_utf8)
 }
@@ -380,13 +406,13 @@ mod tests {
         let empty = HeaderMap::new();
         assert_eq!(
             verify_webhook(WebhookSigning::SlackV0, secret, &empty, body, at(ts)).unwrap_err(),
-            SignatureError::MissingHeader(SLACK_TIMESTAMP_HEADER)
+            SignatureError::MissingHeader(SLACK_TIMESTAMP_HEADER.into())
         );
         let mut dup = headers.clone();
         dup.append(SLACK_SIGNATURE_HEADER, HeaderValue::from_static("v0=aa"));
         assert_eq!(
             verify_webhook(WebhookSigning::SlackV0, secret, &dup, body, at(ts)).unwrap_err(),
-            SignatureError::DuplicateHeader(SLACK_SIGNATURE_HEADER)
+            SignatureError::DuplicateHeader(SLACK_SIGNATURE_HEADER.into())
         );
 
         // Non-digit timestamps (including leading `+` or `-`) are refused.
