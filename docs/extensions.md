@@ -160,7 +160,7 @@ Read each with a fallback, and ignore keys you do not know: Polvo may add some. 
   ```
 
   The manifest says where the signature is and nothing else. A service that signs in another way needs a new scheme in the core.
-- **With `hmac-sha256` a request never gets too old,** because the service signs no time. Polvo knows a repeat by its signature and by the `id` of its event, each for two days at least. After that, someone who has a copy of a signed request and the address can send it again, and it starts the same work again. The same body is the same request, whatever its other headers say: when the service delivers it once more within that time, also because `receive` failed on it, Polvo answers `200` and does nothing.
+- **With `hmac-sha256` a request never gets too old,** because the service signs no time. Polvo knows a repeat by its signature and by the `id` of its event, each for two days at least. After that, someone who has a copy of a signed request and the address can send it again, and it starts the same work again. The same body is the same request, whatever its other headers say: when the service delivers it once more within that time, also because `receive` failed on it, Polvo answers `200` and does nothing. So GitHub's **Redeliver** does nothing for two days: only a new event does ([GitHub](github.md#when-nothing-comes)).
 - **What the route refuses gets one answer,** `401` with the text `unauthorized`: an unknown token, an extension that cannot be read or has no `webhook`, a missing secret, a signature that is missing, sent twice or wrong, a wrong time, a body that is not UTF-8.
 - **Some requests are refused before the route,** with other answers. The check that every request to Polvo passes ([`http/security.rs`](../apps/server/src/http/security.rs), `check_request_source`) comes first, in this order, also for a request that is signed correctly:
 
@@ -203,8 +203,6 @@ It must print `null` to drop the request, or one object:
 **One `receive` runs at a time in the whole server.** The one worker waits for each to end before it reads the next request. The code keeps two places for `receive`, apart from the two of the actions, but its only caller never takes the second. So a slow `receive` delays the events of every space, by up to 15 seconds and the start of a sandbox for each request: only parse in it.
 
 **When it fails** (an error, a refused answer, the time limit), the request is dropped, and the settings page shows the reason as the last error, in at most 400 characters. When it could not run at all, the request waits, with the later ones of its connection, and is tried again within a minute. That is when the sandbox did not start, and also when the extension cannot be read: a broken manifest, a folder that is gone, or no `receive` in it.
-
-**A delivery that the service sends again does not repair a failure** when its signature is the same, as with GitHub's **Redeliver**: the route knows the request for two days at least, answers `200`, and `receive` does not run. Only a new event of the service does ([GitHub](github.md#when-nothing-comes)).
 
 A kind of event that only a header names is not signed. [GitHub's `receive.py`](../extensions/github/receive.py) checks that the body fits the kind, and makes the event's `id` from the body and not from the header with the id of the delivery.
 
