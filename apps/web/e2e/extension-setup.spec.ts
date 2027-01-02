@@ -351,9 +351,9 @@ test('GitHub, from a token to a comment on a pull request whose checks failed', 
     await page.getByRole('button', { name: 'Let Polvo do this' }).click()
 
     // Who sent it is not on the list yet. Once allowed, the next end of the checks gets its comment.
-    await expect(page.getByText('Nobody yet, so nobody can start work.')).toBeVisible()
+    await expect(page.getByText('Nobody, so nobody can start work.')).toBeVisible()
     await expect(page.getByText('Nothing starts until you allow someone')).toBeVisible()
-    await expect(page.getByText('Nobody yet. Whoever is refused')).toBeVisible()
+    await expect(page.getByText('Nobody. Whoever is refused')).toBeVisible()
     await look(page, 'github-6-nobody-allowed')
     expect(await deliver(failed)).toBe(200)
     await expect(page.getByText('Sender: Codertocat')).toBeVisible()

@@ -104,7 +104,7 @@ export function Allowlist({
           ))}
         </ul>
       ) : (
-        <p>{open ? 'Nobody yet.' : 'Nobody yet, so nobody can start work.'}</p>
+        <p>{open ? 'Nobody.' : 'Nobody, so nobody can start work.'}</p>
       )}
       <form
         className="event-add"
@@ -245,7 +245,7 @@ export function Allowlist({
           )}
           </>
         ) : (
-          <p>Nobody yet. Whoever is refused because they are not on the list shows here, with an Allow button.</p>
+          <p>Nobody. Whoever is refused because they are not on the list shows here, with an Allow button.</p>
         )}
       </div>
     </section>

@@ -96,7 +96,7 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
           ) : (
             <>
               <span>
-                <b>Nothing starts until you allow someone:</b> whoever sends the first event shows up further down, with
+                <b>Nothing starts until you allow someone:</b> whoever sends the next event shows up further down, with
                 an Allow button.
               </span>
               <Button variant="quiet" onClick={toRefused}>

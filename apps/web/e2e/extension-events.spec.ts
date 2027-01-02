@@ -122,7 +122,7 @@ test('an extension lists its events, and a space without a workflow says what is
   await expect(page.getByText('No event has come yet.')).toBeVisible()
   await expect(page.getByText('This space has no workflow yet.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Turn on a workflow' })).toHaveCount(0)
-  await expect(page.getByText('Nobody yet, so nobody can start work.')).toBeVisible()
+  await expect(page.getByText('Nobody, so nobody can start work.')).toBeVisible()
   expect(await headings(page)).toEqual(['Events', 'Who may start work', 'Connection'])
   await expect(page.getByText('Polvo has no public address, so Demo cannot reach it.')).toBeVisible()
   await look(page, 'events-first', 'Demo')
@@ -379,6 +379,24 @@ test('the owner decides who may start work, and sees how the last event went', a
   await look(page, 'allowlist-open', 'Who may start work')
   await open.click()
   await expect(open).not.toBeChecked()
+
+  // With a workflow on and nobody on the list, the page says that nothing starts. Not while everyone may.
+  write(ANSWER)
+  const answer = `/${spaceId}/extensions/demo/events/demo.mention/workflows/answer`
+  const { sha256 } = await api(page, 'GET', `${answer}?agent_id=polvo`)
+  await api(page, 'PUT', answer, { agent_id: 'polvo', sha256 })
+  const notice = page.getByText(/Nothing starts until you allow|but nothing started/)
+  await page.getByRole('button', { name: 'Remove U0STRANGER' }).click()
+  await expect(notice).toBeVisible()
+  await open.click()
+  await question.getByRole('button', { name: 'Open to everyone' }).click()
+  await expect(open).toBeChecked()
+  await expect(notice).toHaveCount(0)
+  await expect(page.getByText('Nobody.', { exact: true })).toBeVisible()
+  await open.click()
+  await expect(open).not.toBeChecked()
+  await page.getByRole('button', { name: 'Turn off answer' }).click()
+  await expect(notice).toHaveCount(0)
 })
 
 test('by keyboard, the focus goes from one refused sender to the next, and then to their heading', async ({ page }) => {
@@ -404,7 +422,7 @@ test('by keyboard, the focus goes from one refused sender to the next, and then 
   await allow(2).press('Enter')
   await expect(heading).toBeFocused()
   await expect(heading).toBeInViewport()
-  await expect(page.getByText('Nobody yet. Whoever is refused')).toBeVisible()
+  await expect(page.getByText('Nobody. Whoever is refused')).toBeVisible()
   expect(await allowed()).toBe(3)
 })
 
