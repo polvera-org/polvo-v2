@@ -319,6 +319,18 @@ describe('a bare address', () => {
     expect(edited.save()).toBe('https://d.e\n')
   })
 
+  it.each(['https://a.b/cd\n', 'see www.a.b/cd now\n', 'me@a.bcd\n'])('is one link again after Enter inside it and Backspace: %j', (text) => {
+    const from = text.indexOf(text.match(/https|www|me@/)![0]) + 1
+    const address = text.trim().split(' ').find((word) => word.includes('.'))!
+    for (let cut = from + 1; cut < from + address.length; cut++) {
+      const edited = edit(text)
+      edited.editor.commands.setTextSelection(cut)
+      edited.editor.commands.splitBlock()
+      edited.editor.commands.joinBackward()
+      expect(edited.save(), `cut at ${cut}`).toBe(text)
+    }
+  })
+
   it('keeps its link when other words take its place', () => {
     const edited = edit('https://a.b\n')
     edited.editor.commands.setTextSelection({ from: 1, to: 12 })

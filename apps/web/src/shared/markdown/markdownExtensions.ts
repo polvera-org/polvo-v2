@@ -298,19 +298,18 @@ const AddressWords = Extension.create({
           const from = mapping.map(old.from, 1)
           const to = mapping.map(old.to, -1)
           // Only a link whose words changed. Reading an address takes time.
-          const changed = now.filter((l) => l.to > from && l.from < to && l.words !== old.words && l.mark.eq(old.mark))
-          if (!changed.length) continue
+          // A link that was cut in pieces keeps its target.
+          const [link, cut] = now.filter((l) => l.to > from && l.from < to && l.words !== old.words && l.mark.eq(old.mark))
+          if (!link || cut) continue
           const { href } = old.mark.attrs
           const kind = addressKinds.find(([scheme, looks]) => looks.test(old.words) && href === scheme + addressIn(old.words))
           if (!kind) continue
           const [scheme, looks] = kind
-          for (const link of changed) {
-            if (!looks.test(link.words)) continue
-            const next = scheme + addressIn(link.words)
-            if (next === href) continue
-            tr.removeMark(link.from, link.to, link.mark)
-            tr.addMark(link.from, link.to, schema.marks.link.create({ ...link.mark.attrs, href: next }))
-          }
+          if (!looks.test(link.words)) continue
+          const next = scheme + addressIn(link.words)
+          if (next === href) continue
+          tr.removeMark(link.from, link.to, link.mark)
+          tr.addMark(link.from, link.to, schema.marks.link.create({ ...link.mark.attrs, href: next }))
         }
         return tr.docChanged ? tr : null
       },
