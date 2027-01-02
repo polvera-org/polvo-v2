@@ -15,6 +15,7 @@ use chrono::{TimeDelta, Utc};
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 use sandcrab_workflow::{RunFilter, RunId, RunRecord};
+use tokio::time::{Instant, interval_at};
 use tracing::error;
 
 use super::{ApprovedWorkflow, approved_workflow, event_of, event_origin, origin_of, start_run};
@@ -106,6 +107,7 @@ async fn dispatch(turns: &Turns) -> Result<()> {
     let mut held = HashSet::new();
     let mut could_not_run = Vec::new();
     let mut reading = FuturesUnordered::new();
+    let mut look_again = interval_at(Instant::now() + LOOK_AGAIN, LOOK_AGAIN);
     loop {
         start_next_runs(turns)?;
         for request in storage.first_unread_requests()? {
@@ -131,6 +133,8 @@ async fn dispatch(turns: &Turns) -> Result<()> {
                     held.remove(&connection);
                 }
             }
+            // The other connections may have work without an end, and nothing that wakes the worker.
+            _ = look_again.tick() => turns.events_due.notify_one(),
         }
     }
 }
