@@ -11,7 +11,7 @@ use chrono::Utc;
 use http::{Request, StatusCode, header};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use support::{Fixture, signature, signed_request as request};
+use support::{Fixture, hmac_sha256, signature, signed_request as request};
 use tower::ServiceExt;
 
 const SECRET: &str = "made-up-signing-secret";
@@ -413,4 +413,168 @@ async fn a_request_from_another_host_or_from_a_page_is_refused_before_the_check(
         assert_eq!(send(&fx, request).await.0, StatusCode::FORBIDDEN);
     }
     assert!(saved(&fx).is_empty());
+}
+
+const BODY_SIGNED: &str =
+    "webhook: { signing: hmac-sha256, signature_header: x-hub-signature-256, secret: signing_secret }
+events:
+  comment: { description: Someone comments }
+receive: { run: [python3, receive.py] }";
+
+/// A request with each of `signatures` in the header that `BODY_SIGNED` names.
+fn body_signed(path: &str, signatures: &[&str], body: impl Into<Body>) -> Request<Body> {
+    let mut request = Request::builder().method("POST").uri(path);
+    request = request.header(header::HOST, "127.0.0.1:4141");
+    for signature in signatures {
+        request = request.header("X-Hub-Signature-256", signature.as_bytes());
+    }
+    request.body(body.into()).unwrap()
+}
+
+/// The secret, the body and the signature are the example in GitHub's docs, "Validating webhook
+/// deliveries".
+#[tokio::test]
+async fn a_signature_of_the_body_alone_is_taken_from_the_header_that_the_manifest_names() {
+    let fx = Fixture::new(0);
+    install(&fx, "github", BODY_SIGNED);
+    let path = connect(&fx, "github").await;
+    let uri = format!("/api/v1/spaces/{}/extensions/github", fx.space_id);
+    let secret = json!({ "credentials": { "signing_secret": "It's a Secret to Everybody" } });
+    assert_eq!(fx.http("PUT", &uri, Some(secret)).await.0, StatusCode::OK);
+    let hex = "757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17";
+    let prefixed = format!("sha256={hex}");
+
+    let mut first = body_signed(&path, &[&prefixed], "Hello, World!");
+    for (name, value) in [
+        ("authorization", "Basic made-up"),
+        ("x-github-event", "ping"),
+    ] {
+        first.headers_mut().insert(name, value.parse().unwrap());
+    }
+    let answer = send(&fx, first).await;
+    assert_eq!((answer.0, answer.2.as_str()), (StatusCode::OK, ""));
+    let kept = (
+        json!({ "x-hub-signature-256": prefixed }),
+        "Hello, World!".to_string(),
+    );
+    assert_eq!(saved(&fx), std::slice::from_ref(&kept));
+    assert!(woken(&fx).await);
+
+    // No time is signed, so the same body is the same request, however its signature is written.
+    for again in [prefixed.as_str(), hex, &hex.to_uppercase()] {
+        let answer = send(&fx, body_signed(&path, &[again], "Hello, World!")).await;
+        assert_eq!(answer.0, StatusCode::OK, "{again}");
+    }
+    assert_eq!(saved(&fx), [kept]);
+    assert!(!woken(&fx).await);
+}
+
+#[tokio::test]
+async fn a_signature_of_the_body_that_is_missing_or_not_one_is_refused_like_any_other() {
+    let fx = Fixture::new(0);
+    install(&fx, "github", BODY_SIGNED);
+    let path = connect(&fx, "github").await;
+    // Connected without the secret of its webhook.
+    install(&fx, "posts", BODY_SIGNED);
+    let uri = format!("/api/v1/spaces/{}/extensions/posts", fx.space_id);
+    let body = json!({ "credentials": { "bot_token": "made-up" } });
+    assert_eq!(fx.http("PUT", &uri, Some(body)).await.0, StatusCode::OK);
+    let token = (fx.storage).webhook_token(&fx.space_id, &"posts".parse().unwrap());
+    let no_secret = format!("/webhooks/{}", token.unwrap().unwrap());
+
+    let good = hmac_sha256(SECRET, MENTION.as_bytes());
+    let signed_with_nothing = hmac_sha256("", MENTION.as_bytes());
+    let now = Utc::now().timestamp();
+    let refused = [
+        ("no header", body_signed(&path, &[], MENTION)),
+        ("twice", body_signed(&path, &[&good, &good], MENTION)),
+        (
+            "two in one",
+            body_signed(&path, &[&format!("{good},{good}")], MENTION),
+        ),
+        ("empty", body_signed(&path, &[""], MENTION)),
+        ("only the prefix", body_signed(&path, &["sha256="], MENTION)),
+        (
+            "two prefixes",
+            body_signed(&path, &[&format!("sha256=sha256={good}")], MENTION),
+        ),
+        (
+            "another prefix",
+            body_signed(&path, &[&format!("sha1={good}")], MENTION),
+        ),
+        ("not hex", body_signed(&path, &[&"z".repeat(64)], MENTION)),
+        ("not ASCII", body_signed(&path, &["é"], MENTION)),
+        ("too short", body_signed(&path, &[&good[..62]], MENTION)),
+        (
+            "too long",
+            body_signed(&path, &[&format!("{good}00")], MENTION),
+        ),
+        ("another body", body_signed(&path, &[&good], "{}")),
+        (
+            "another secret",
+            body_signed(
+                &path,
+                &[&hmac_sha256("another", MENTION.as_bytes())],
+                MENTION,
+            ),
+        ),
+        // The scheme is the one of the manifest, never the one of the request.
+        (
+            "signed as Slack does",
+            request(
+                &path,
+                now,
+                &signature(SECRET, now, MENTION.as_bytes()),
+                MENTION,
+            ),
+        ),
+        ("no secret", body_signed(&no_secret, &[&good], MENTION)),
+        (
+            "no secret, signed with an empty one",
+            body_signed(&no_secret, &[&signed_with_nothing], MENTION),
+        ),
+    ];
+    for (why, request) in refused {
+        let answer = send(&fx, request).await;
+        assert_eq!(answer.0, StatusCode::UNAUTHORIZED, "{why}");
+        assert_eq!(answer.2, "unauthorized", "{why}");
+    }
+    assert!(saved(&fx).is_empty());
+    let answer = send(&fx, body_signed(&path, &[&good], MENTION)).await;
+    assert_eq!(answer.0, StatusCode::OK);
+}
+
+/// Such a service asks nothing that wants an answer: its first signed request is the check.
+#[tokio::test]
+async fn a_signed_request_checks_the_address_and_no_challenge_is_echoed() {
+    let fx = Fixture::new(0);
+    install(&fx, "github", BODY_SIGNED);
+    let uri = format!("/api/v1/spaces/{}/extensions/github", fx.space_id);
+    let body = json!({ "credentials": { "signing_secret": SECRET } });
+    let set_up = fx.http("PUT", &format!("{uri}/setup"), Some(body)).await;
+    assert_eq!(set_up.0, StatusCode::OK);
+    let token = (fx.storage).webhook_token(&fx.space_id, &"github".parse().unwrap());
+    let path = format!("/webhooks/{}", token.unwrap().unwrap());
+    let noted = async || {
+        let list = format!("/api/v1/spaces/{}/extensions", fx.space_id);
+        let github = fx.http("GET", &list, None).await.1["extensions"][0].clone();
+        ["webhook_checked_at", "webhook_refused_at"].map(|key| github.get(key).is_some())
+    };
+    let challenge = r#"{"type":"url_verification","challenge":"abc123"}"#;
+    let good = hmac_sha256(SECRET, challenge.as_bytes());
+    let wrong = hmac_sha256("another-secret", challenge.as_bytes());
+
+    send(&fx, body_signed(&path, &[&wrong], challenge)).await;
+    assert_eq!(noted().await, [false, true]);
+    // During the setup it counts, and is refused and not kept like every event then.
+    let answer = send(&fx, body_signed(&path, &[&good], challenge)).await;
+    assert_eq!(answer.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(noted().await, [true, false]);
+    assert!(saved(&fx).is_empty());
+
+    // Once connected, a body that looks like Slack's challenge is an event.
+    assert_eq!(connect(&fx, "github").await, path);
+    let answer = send(&fx, body_signed(&path, &[&good], challenge)).await;
+    assert_eq!((answer.0, answer.2.as_str()), (StatusCode::OK, ""));
+    assert_eq!(saved(&fx).len(), 1);
 }
