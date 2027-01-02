@@ -190,17 +190,16 @@ fn limit(name: &str, value: Option<OsString>, default: u32) -> Result<u32> {
 }
 
 pub fn sandcrab_home() -> Option<PathBuf> {
-    set_path("SANDCRAB_HOME")
+    set_path(std::env::var_os("SANDCRAB_HOME"))
 }
 
 pub fn sandcrab_crabd() -> Option<PathBuf> {
-    set_path("SANDCRAB_CRABD")
+    set_path(std::env::var_os("SANDCRAB_CRABD"))
 }
 
 /// An empty variable counts as not set, as in Sandcrab.
-fn set_path(variable: &str) -> Option<PathBuf> {
-    let value = std::env::var_os(variable).filter(|value| !value.is_empty());
-    value.map(PathBuf::from)
+fn set_path(value: Option<OsString>) -> Option<PathBuf> {
+    value.filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
 /// For tests: a command that takes the place of Claude Code and Antigravity, without a sandbox.
@@ -299,6 +298,14 @@ mod tests {
             let error = read(Some(wrong)).unwrap_err().to_string();
             assert!(error.starts_with("LIMIT must be"), "{wrong}: {error}");
         }
+    }
+
+    #[test]
+    fn an_empty_variable_names_no_path() {
+        let read = |value: Option<&str>| set_path(value.map(OsString::from));
+        assert_eq!(read(None), None);
+        assert_eq!(read(Some("")), None);
+        assert_eq!(read(Some("/opt/crab")), Some("/opt/crab".into()));
     }
 
     #[test]

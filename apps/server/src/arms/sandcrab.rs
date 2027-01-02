@@ -27,7 +27,8 @@ const START_WAIT: Duration = Duration::from_secs(60);
 /// happens next.
 const LONGEST_REASON: usize = 400;
 const NO_IMAGE: &str = "the image of the sandboxes is missing or is not the one that was built \
-    here. Build it with `~/.sandcrab/dist/current/templates/build.sh base ts-dev general`";
+    here. Build it with `\"${SANDCRAB_HOME:-$HOME/.sandcrab}/dist/current/templates/build.sh\" \
+    base ts-dev general`";
 const NO_MKE2FS: &str = "the arm does not find `mke2fs`, which makes the disks of the sandboxes. \
     Run `brew install e2fsprogs` if you have not, then install the arm's service again: the service \
     looks in Homebrew's folder, and an arm started by hand may not";
