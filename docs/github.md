@@ -70,7 +70,7 @@ An agent calls them with `run_action`; a workflow runs them as `action` steps. B
 
 **`github.comment`** posts `text`, or without it the result of the step that `result` names, and answers with the `url`. Without a text it skips. With `once_per_commit: true` it skips when the account posted such a comment for this commit before, and the comment begins with the commit of the event. Without one in the event, as when an agent posts it from a chat, it counts for the last commit of the pull request and names none: the text can be about an older one.
 
-**A comment notifies nobody by an `@name`,** because the text can quote a stranger, such as in a line of a log. Polvo puts a character that nobody sees behind each `@`, except after a letter or a digit, where GitHub sees no name. So `actions/checkout@v4`, `react@18.2.0` and links with them stay whole. `@types/node` has the character, also when you copy it, and a link with `/@types/` in it does not work.
+**A comment notifies nobody by an `@name`,** because the text can quote a stranger, such as in a line of a log. Polvo puts a character that nobody sees behind each `@`, except after a letter or a digit, where GitHub sees no name. So `actions/checkout@v4`, `react@18.2.0` and links with them stay whole. `@types/node` has the character, also when you copy it, and a link with `/@` in it does not work.
 
 When GitHub refuses, the error has its code and what to do. When no answer came to a comment, the error says that it may be posted. Nothing is tried again.
 

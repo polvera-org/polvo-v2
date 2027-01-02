@@ -7,10 +7,11 @@ that is joined of several comes apart into them.
 
 import re
 
-# What nobody sees, though Python calls it printable: variation selectors, fillers and the empty Braille
-# pattern.
+# What goes without a space in its place: variation selectors, fillers and the empty Braille pattern,
+# which Python calls printable, and the soft hyphen and the zero-width joiners, which stand inside a word.
 UNSEEN = re.compile(
-    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
+    "[\u00ad\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f"
+    "\u200c\u200d\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
 )
 
 
