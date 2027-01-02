@@ -60,7 +60,7 @@ Without a public address, the page sets up the token alone: the actions work, an
 
 An agent calls them with `run_action`; a workflow runs them as `action` steps. Both take `repository` (`owner/name`) and `number`. Without the two, in a run that an event of GitHub started, they use those of the event.
 
-**`github.read-pull-request`** answers with `title`, `text` (the description, cut at 6,000 characters), `url`, `state` (`open`, `closed` or `merged`), `draft`, `author`, `own` (it is of the token's account), `branch`, `commit` (the last one) and `checks`. Other people can write the title, the text and the names of the branch, the workflows, the jobs and the steps. Each of these names is one line of at most 100 characters. In `checks`:
+**`github.read-pull-request`** answers with `title`, `text` (the description, cut at 6,000 characters), `url`, `state` (`open`, `closed` or `merged`), `draft`, `author`, `own` (it is of the token's account), `branch`, `commit` (the last one) and `checks`. Other people can write the title, the text and the names of the branch, the workflows, the jobs and the steps. All of it comes without characters that nobody sees on GitHub, which could hide words for the agent. The title is one line, and each of the names is one line of at most 100 characters. In `checks`:
 
 - `state` is `failed` as soon as one job failed, also while others run. Else it is `running`, `passed`, `stopped` (cancelled, or waiting for a person) or `none`.
 - `failed` has the first 20 failed jobs: `check` (workflow and job), `step` and `log`, the page of the job with its log. `failed_in_all` counts them all.
@@ -68,9 +68,9 @@ An agent calls them with `run_action`; a workflow runs them as `action` steps. B
 - The whole answer fits in the 12,000 characters that the next step reads: the description is cut further first, and failed jobs are left out last.
 - With `only_unreported_failure: true` it skips unless there is a failure to report: the pull request is open and the account's own, a job failed on its last commit, the event was about that commit, and the account has not [reported it](#what-stops-a-loop) yet.
 
-**`github.comment`** posts `text`, or without it the result of the step that `result` names, and answers with the `url`. Without a text it skips. With `once_per_commit: true` it skips when the account posted such a comment for this commit before, and the comment begins with the commit that it is about.
+**`github.comment`** posts `text`, or without it the result of the step that `result` names, and answers with the `url`. Without a text it skips. With `once_per_commit: true` it skips when the account posted such a comment for this commit before, and the comment begins with the commit of the event. Without one in the event, as when an agent posts it from a chat, it counts for the last commit of the pull request and names none: the text can be about an older one.
 
-**A comment notifies nobody by an `@name`,** because the text can quote a stranger, such as in a line of a log. Polvo puts a character that nobody sees behind each `@`. So `@types/node` copied from such a comment has it too.
+**A comment notifies nobody by an `@name`,** because the text can quote a stranger, such as in a line of a log. Polvo puts a character that nobody sees behind each `@`, except after a letter or a digit, where GitHub sees no name. So `actions/checkout@v4`, `react@18.2.0` and links with them stay whole. `@types/node` has the character, also when you copy it, and a link with `/@types/` in it does not work.
 
 When GitHub refuses, the error has its code and what to do. When no answer came to a comment, the error says that it may be posted. Nothing is tried again.
 

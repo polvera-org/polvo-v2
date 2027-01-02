@@ -8,7 +8,8 @@ Both read of the call (docs/github.md has the same list):
 `read` answers with the pull request, whether it is of the token's own account, and how the jobs of
 GitHub Actions on its last commit ended. A token with fine-grained rights cannot read the checks of
 other apps: GitHub's Checks API takes none. Whoever opened the pull request wrote its title, text and
-branch, and can name its workflows, jobs and steps.
+branch, and can name its workflows, jobs and steps. All of these come without characters that nobody
+sees, which could hide words from the people who read them on GitHub.
 
   input.only_unreported_failure  True: skip, unless there is a failure to report. That is an open
                     pull request of the token's own account, with a failed job on its last commit,
@@ -23,7 +24,8 @@ branch, and can name its workflows, jobs and steps.
                     The commit is that of the event, or else the last one of the pull request.
 
 No comment notifies someone by an `@name`: the text can quote a stranger, such as in a line of a log.
-One of `once_per_commit` begins with the commit that it is about.
+One of `once_per_commit` begins with the commit of the event. Without one it names none: the text can be
+about an older commit than the last one.
 
 The last line of every comment is a marker that GitHub does not show. receive.py drops a comment
 that has it, and it holds the commit of `once_per_commit`: nothing is stored anywhere else.
@@ -46,8 +48,16 @@ MAX_ANSWER_CHARS = 12_000
 MAX_DESCRIPTION_CHARS = 6_000
 MAX_FAILED_JOBS = 20
 MAX_NAME_CHARS = 100
-# An `@`, also as the HTML entity that GitHub shows as one.
-AT = re.compile(r"@|&#0*64(?!\d);?|&#x0*40(?![\da-f]);?|&commat;", re.I | re.A)
+# The HTML entities that GitHub shows as an `@`.
+AT_ENTITY = re.compile(r"&#0*64(?!\d);?|&#x0*40(?![\da-f]);?|&commat;", re.I | re.A)
+# An `@` that can name someone. After a letter or a digit it does not, as in `checkout@v4`, unless they
+# end an entity without its semicolon: in HTML, `&#32@x` shows as ` @x`.
+AT = re.compile(r"(?<![a-z0-9])@|(&#?[a-z0-9]+)@", re.I | re.A)
+# What nobody sees, though Python calls it printable: variation selectors, fillers and the empty Braille
+# pattern.
+UNSEEN = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
+)
 
 FAILED = ("failure", "timed_out", "startup_failure")
 PASSED = ("success", "neutral", "skipped")
@@ -188,10 +198,18 @@ def failures_and_state(github, repository, commit):
     return failed, state
 
 
+def seen(text):
+    """What a stranger wrote, without characters that nobody sees. Its lines and tabs stay."""
+    text = UNSEEN.sub("", text or "").replace("\r\n", "\n")
+    return "".join(char if char.isprintable() or char in "\n\t" else " " for char in text)
+
+
+def one_line(text):
+    return " ".join(seen(text).split())
+
+
 def name(text):
-    """A name as one short line, without characters that nobody sees."""
-    seen = "".join(char if char.isprintable() else " " for char in text or "")
-    line = " ".join(seen.split())
+    line = one_line(text)
     return line if len(line) <= MAX_NAME_CHARS else f"{line[: MAX_NAME_CHARS - 1]}…"
 
 
@@ -254,8 +272,8 @@ def read(github, given, event):
             "repository": repository,
             "number": number,
             "url": pull["html_url"],
-            "title": pull["title"],
-            "text": pull["body"] or "",
+            "title": one_line(pull["title"]),
+            "text": seen(pull["body"]),
             "state": "merged" if pull.get("merged") else pull["state"],
             "draft": bool(pull.get("draft")),
             "author": pull["user"]["login"] if pull["user"] else "ghost",
@@ -296,7 +314,7 @@ def comment(github, given, event, results):
     if not text:
         skip("there is no text to post")
     # A character that nobody sees parts the `@` from the name, so GitHub finds no one to notify.
-    text = AT.sub("@\u200b", text)
+    text = AT.sub("\\1@\u200b", AT_ENTITY.sub("@", text))
     if len(text) > MAX_COMMENT_CHARS:
         fail(f"The text is over {MAX_COMMENT_CHARS:,} characters. Nothing was posted.")
     repository, number = place_of(given, event)
@@ -304,12 +322,13 @@ def comment(github, given, event, results):
     if given.get("once_per_commit") is True:
         # Another pull request than that of the event has other commits.
         here = (repository, number) == (event.get("repository"), event.get("number"))
-        commit = here and event.get("commit")
-        commit = commit or github.ask(f"/repos/{repository}/pulls/{number}")["head"]["sha"]
+        of_event = here and event.get("commit")
+        commit = of_event or github.ask(f"/repos/{repository}/pulls/{number}")["head"]["sha"]
         if is_reported(github, repository, number, commit, github.me()):
             skip("this account commented on this commit already")
-        # A push can come before the comment.
-        text = f"About commit {commit[:7]}.\n\n{text}"
+        if of_event:
+            # A push can come before the comment.
+            text = f"About commit {commit[:7]}.\n\n{text}"
     path = f"/repos/{repository}/issues/{number}/comments"
     posted = github.ask(path, f"{text}\n\n{marker(commit)}")
     answer({"ok": True, "url": posted.get("html_url")})

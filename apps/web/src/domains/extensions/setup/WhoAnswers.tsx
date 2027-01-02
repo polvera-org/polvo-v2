@@ -147,8 +147,11 @@ export function WhoAnswers({
       </section>
       {others.length > 0 && (
         <Notice>
-          <b>{list.format(others)} already starts for the same in {title}.</b> With this one, both run. You can turn one
-          off on the page of {title}.
+          <b>
+            {list.format(others)} already {others.length > 1 ? 'start' : 'starts'} for {talks ? 'messages' : 'events'} from{' '}
+            {title}.
+          </b>{' '}
+          With this one, {others.length > 1 ? 'all of them' : 'both'} run. You can turn one off on the page of {title}.
         </Notice>
       )}
       <section>

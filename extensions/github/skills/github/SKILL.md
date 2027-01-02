@@ -27,8 +27,8 @@ You read and comment with the tool `run_action`:
 `github.comment` ends each comment with a mark that GitHub does not show, and Polvo ignores a comment that has it. One that you write with `gh` has no mark, so it can come back as an event and start the next answer.
 
 - One comment, with the point first. Edit nothing and repeat nothing.
-- With `"once_per_commit": true` the comment is skipped when your account wrote such a comment for the last commit already. Use it for reports about checks. Polvo writes the commit above your text.
-- An `@name` in it notifies nobody, so nobody comes because you name them. Put lines of a log in a code block.
+- With `"once_per_commit": true` the comment is skipped when your account wrote such a comment for the last commit already. Use it for reports about checks. Name the commit in your text: outside a run about finished checks, Polvo does not.
+- An `@name` in it notifies nobody, so nobody comes because you name them. A link with `/@` in it breaks. Put lines of a log in a code block.
 - Never post a secret or a file of the owner that was not meant for it. On a public repository everyone reads it.
 
 In a chat that an event started you have no actions: your last message is what the workflow posts.

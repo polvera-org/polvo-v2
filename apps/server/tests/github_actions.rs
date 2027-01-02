@@ -221,6 +221,42 @@ async fn names_are_one_short_line_and_a_long_answer_keeps_the_failed_jobs() {
     assert!(usual["text"].as_str().unwrap().len() > 1_000);
 }
 
+/// Whoever opens a pull request can hide words in it from the people who read it, and an agent would
+/// read them. What people see stays as it is.
+#[tokio::test]
+async fn an_agent_reads_nothing_that_people_do_not_see() {
+    // Words written in variation selectors, then in tag characters, and others without a shape.
+    let hidden =
+        "\u{e0101}\u{e01ef}\u{fe00}\u{fe0f}\u{34f}\u{115f}\u{3164}\u{ffa0}\u{180b}\u{2800}";
+    let spaced = "\u{e0041}\u{200b}\u{2066}\u{202e}\u{1b}\u{0}";
+    let with = |before: &str, after: &str| format!("{before}{hidden}{spaced} {after}");
+    let mut run_of_ci = ci(10, json!("failure"));
+    run_of_ci["name"] = json!(with("Crème", "中文 🎉"));
+    let data = pull("octo/hidden", ME, json!([run_of_ci]));
+    let job = json!({
+        "name": with("lint", "it"), "conclusion": "failure", "html_url": "https://github.com/job/2",
+        "steps": [{ "name": with("Run", "it"), "conclusion": "failure" }],
+    });
+    has(
+        "/repos/octo/hidden/actions/runs/10/jobs",
+        json!({ "jobs": [job] }),
+    );
+    let text = format!("# Why\r\n\r\n- é{hidden}: 中文 🎉\n\n\tcode  here{hidden}\n");
+    let changed = json!({
+        "html_url": "https://github.com/pull/2", "title": with("Update\nthe", "docs"), "body": text,
+        "state": "open", "user": { "id": ME, "login": "octobot" },
+        "head": { "ref": with("update", "it"), "sha": COMMIT },
+    });
+    has("/repos/octo/hidden/pulls/2", changed);
+    let answer = done(run("read-pull-request", Value::Null, data, None).await);
+    assert_eq!(answer["title"], "Update the docs");
+    assert_eq!(answer["text"], "# Why\n\n- é: 中文 🎉\n\n\tcode  here\n");
+    assert_eq!(answer["branch"], "update it");
+    let failed = &answer["checks"]["failed"][0];
+    assert_eq!(failed["check"], "Crème 中文 🎉 / lint it");
+    assert_eq!(failed["step"], "Run it");
+}
+
 /// The condition of the example workflow: each of these ends the run before an agent works.
 #[tokio::test]
 async fn only_an_unreported_failure_of_an_own_pull_request_goes_on() {
@@ -290,26 +326,68 @@ async fn a_report_is_posted_once_for_each_commit() {
         ))
     );
 
-    // Without an event the commit is the last one of the pull request.
-    let input = json!({
-        "repository": "octo/once", "number": 2, "text": "Again", "once_per_commit": true,
-    });
-    let again = run("comment", input, Value::Null, None).await;
-    assert!(skipped(again).contains("on this commit already"));
+    // Without an event the commit is the last one of the pull request. The text can be about an
+    // older one, so the comment names none.
+    let by_hand = |repository: &str| {
+        let input = json!({
+            "repository": repository, "number": 2, "text": "It broke.", "once_per_commit": true,
+        });
+        run("comment", input, Value::Null, None)
+    };
+    assert!(skipped(by_hand("octo/once").await).contains("on this commit already"));
+    pull("octo/by-hand", ME, json!([]));
+    done(by_hand("octo/by-hand").await);
+    assert!(skipped(by_hand("octo/by-hand").await).contains("on this commit already"));
+    assert_eq!(
+        posted("octo/by-hand"),
+        [format!(
+            "It broke.\n\n<!-- polvo:github.comment {COMMIT} -->"
+        )]
+    );
 }
 
 /// What an agent quotes, such as a line of a log, can hold a name. GitHub notifies who stands after
-/// an `@`, also one that is written as an entity.
+/// an `@`, also one that is written as an entity, unless a letter or a digit stands before it.
 #[tokio::test]
 async fn a_comment_notifies_nobody() {
     let data = pull("octo/names", ME, json!([]));
-    let text = "@octocat **@octo/team** _@a_ me@example.com \\@b &#64;c &#0064;d &#x40;e &#X040;f &commat;g \
-                &#64h &#640;";
+    // `@#` marks where the character that parts the name comes, and is not in the text itself. Without
+    // it GitHub's renderer draws a mention in each of these, except for the team, which it never drew.
+    let parted = [
+        "@#a",
+        "**@#octo/team**",
+        "_@#a_",
+        "__@#a__",
+        "\\@#b",
+        "é@#a",
+        "中@#a",
+        "`a`@#a",
+        ":smile:@#a",
+        "[^1]@#a",
+        "[a](b)@#a",
+        "a<b></b>@#a",
+        "a<!-- b -->@#a",
+        "a~~b~~@#a",
+        "a&ast;@#a",
+        // HTML takes an entity without its semicolon.
+        "<p>&nbsp@#a</p>",
+        "<p>&copy@#a</p>",
+        "<p>&amp@#a</p>",
+    ]
+    .join(" ");
+    let entities = "&#64;c &#0064;d &#x40;e &#X040;f &commat;g &#64h a&#64;b <p>&#32@i &#x20@j &#32&#64k &nbsp&#64;l &#64&#64m</p>";
+    let quiet_entities =
+        "@#c @#d @#e @#f @#g @#h a@b <p>&#32@#i &#x20@#j &#32@#k &nbsp@#l @#@#m</p>";
+    let quiet_entities = quiet_entities.replace("@#", "@\u{200b}");
+    // After a letter or a digit nobody is named, and a version, an address and a link stay whole.
+    let whole = "uses: actions/checkout@v4 react@18.2.0 https://unpkg.com/react@18.2.0/umd/react.js \
+                 git@github.com:octo/a.git me@example.com &#640;";
+    let text = format!("{} {entities} {whole}", parted.replace("@#", "@"));
     let input = json!({ "text": text });
     done(run("comment", input, data.clone(), None).await);
-    done(run("comment", json!({ "result": "explain" }), data, Some(text)).await);
-    let quiet = "@\u{200b}octocat **@\u{200b}octo/team** _@\u{200b}a_ me@\u{200b}example.com \\@\u{200b}b \
-                 @\u{200b}c @\u{200b}d @\u{200b}e @\u{200b}f @\u{200b}g @\u{200b}h &#640;";
+    done(run("comment", json!({ "result": "explain" }), data, Some(&text)).await);
+    let parted = parted.replace("@#", "@\u{200b}");
+    let quiet = format!("{parted} {quiet_entities} {whole}");
     let wanted = format!("{quiet}\n\n<!-- polvo:github.comment -->");
     assert_eq!(posted("octo/names"), [wanted.clone(), wanted]);
 }
