@@ -500,8 +500,8 @@ async fn an_arm_connects_whatever_its_sandcrab_said() {
 #[cfg(target_os = "linux")]
 const NO_IMAGE: &str = "This computer cannot run sandboxes: the image of the sandboxes is missing \
     or is not the one that was built here. Build it with \
-    `~/.sandcrab/dist/current/templates/build.sh base ts-dev general`. The arm looks again when it \
-    starts.";
+    `\"${SANDCRAB_HOME:-$HOME/.sandcrab}/dist/current/templates/build.sh\" base ts-dev general`. The \
+    arm looks again when it starts.";
 
 /// A Docker daemon that has this image, or none, and refuses to make anything. Returns what it was
 /// asked to make.

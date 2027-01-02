@@ -256,7 +256,8 @@ async fn an_arm_with_an_old_image_says_so_and_keeps_no_workbench_of_it() {
     let says_so = |answer: &Value| {
         assert_eq!(answer["error"], "workbench_failed", "{answer}");
         assert!(says(answer).contains("has no SSH server"), "{answer}");
-        assert!(says(answer).contains("templates/build.sh"), "{answer}");
+        let build = "\"${SANDCRAB_HOME:-$HOME/.sandcrab}/dist/current/templates/build.sh\" base";
+        assert!(says(answer).contains(build), "{answer}");
         assert!(answer["commands"].is_null(), "{answer}");
         assert_eq!(answer["workbenches"], json!([]));
     };

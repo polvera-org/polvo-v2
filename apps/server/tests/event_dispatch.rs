@@ -437,6 +437,71 @@ async fn a_slow_receive_holds_its_own_connection_in_order_and_no_other_one() {
 }
 
 #[tokio::test]
+async fn a_wake_up_tries_a_receive_that_could_not_run_again_while_another_one_runs() {
+    let _places = BOTH_PLACES.lock().await;
+    let slack = Slack::new(5).await;
+    let github = slack.connect_github().await;
+    let of_github = slack.hold_slow("github");
+    slack.send(&event("E1", "C1:17", "U1")).await;
+    slack.send_to(&github, "slow", 0).await;
+    let manifest = (slack.fx.services.data_dir).join("extensions/slack/extension.yaml");
+    let good = std::fs::read(&manifest).unwrap();
+    std::fs::write(&manifest, "broken").unwrap();
+    slack.dispatch();
+    let could_not_run = || {
+        let rules = (slack.fx.storage).event_rules(&slack.fx.space_id, &"slack".parse().unwrap());
+        rules.unwrap().unwrap().waiting_error.is_some()
+    };
+    wait_until(SOON, could_not_run).await;
+    of_github.started().await;
+
+    // The owner mends the extension, and the next webhook wakes the worker.
+    std::fs::write(&manifest, good).unwrap();
+    slack.send(&event("E2", "C1:17", "U1")).await;
+    wait_until(SOON, || slack.states() == ["done", "received", "done"]).await;
+    assert_eq!(slack.started(), ["answer E1", "answer E2"]);
+
+    of_github.let_go();
+    slack.all_done(3).await;
+}
+
+/// Nothing wakes the worker here, and its reads never stop: each ends at the time limit of `receive`,
+/// and another one waits. The clock jumps, so the test takes no minute.
+#[tokio::test]
+async fn a_receive_that_could_not_run_is_tried_within_a_minute_also_when_another_one_always_runs() {
+    let _places = BOTH_PLACES.lock().await;
+    let slack = Slack::new(5).await;
+    let github = slack.connect_github().await;
+    let of_github = slack.hold_slow("github");
+    slack.send(&event("E1", "C1:17", "U1")).await;
+    for id in 0..6 {
+        slack.send_to(&github, &format!("slow {id}"), 0).await;
+    }
+    let manifest = (slack.fx.services.data_dir).join("extensions/slack/extension.yaml");
+    let good = std::fs::read(&manifest).unwrap();
+    std::fs::write(&manifest, "broken").unwrap();
+    slack.dispatch();
+    let could_not_run = || {
+        let rules = (slack.fx.storage).event_rules(&slack.fx.space_id, &"slack".parse().unwrap());
+        rules.unwrap().unwrap().waiting_error.is_some()
+    };
+    wait_until(SOON, could_not_run).await;
+    of_github.started().await;
+    std::fs::write(&manifest, good).unwrap();
+
+    for read in 1..=4 {
+        of_github.started().await;
+        std::fs::remove_file(of_github.0.join("started")).unwrap();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(16)).await;
+        tokio::time::resume();
+        wait_until(SOON, || slack.states()[read] == "done").await;
+    }
+    wait_until(Duration::from_secs(10), || slack.states()[0] == "done").await;
+    assert_eq!(slack.states()[5..], ["received", "received"]);
+}
+
+#[tokio::test]
 async fn a_busy_conversation_does_not_hold_another_one() {
     let slack = Slack::new(60_000).await;
     slack.dispatch();

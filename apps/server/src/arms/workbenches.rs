@@ -37,9 +37,9 @@ const OLD_IMAGE: &str = "The image of the sandboxes on this arm is too old: it h
     so a workbench there cannot be used, and none was opened. Only the owner can change that, on \
     the arm: install Sandcrab again (`curl -fsSL \
     https://raw.githubusercontent.com/polvera-org/sandcrab/main/scripts/install.sh | sh`), build \
-    the image (`~/.sandcrab/dist/current/templates/build.sh base ts-dev general`), and start the \
-    arm again. On a Mac, Docker must be running for the build and for the next workbench. Until then \
-    another try ends the same way.";
+    the image (`\"${SANDCRAB_HOME:-$HOME/.sandcrab}/dist/current/templates/build.sh\" base ts-dev \
+    general`), and start the arm again. On a Mac, Docker must be running for the build and for the \
+    next workbench. Until then another try ends the same way.";
 
 /// One workbench of a space on an arm.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
