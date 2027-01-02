@@ -90,7 +90,7 @@ When GitHub refuses, the error has its code and what to do. When no answer came 
 
 ## Who may start work
 
-Only the accounts on the allowlist, which starts empty. Someone who is not on it shows under **Refused lately** after their first event, with **Allow**. Every event of GitHub is `restricted`, so **Open to everyone** changes nothing here.
+Only the accounts on the allowlist, which starts empty. Someone who is not on it shows under **Refused lately** after their first event, with **Allow**; while nobody is allowed, a notice at the top of the page leads there. Every event of GitHub is `restricted`, so **Open to everyone** changes nothing here.
 
 - **Give the agent an account of its own, and never allow it,** also when it shows under **Refused lately**.
 - **If you allow a bot or `ghost`,** you allow everything that GitHub sends in its name.

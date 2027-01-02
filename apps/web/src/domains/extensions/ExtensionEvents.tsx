@@ -43,6 +43,7 @@ export function ExtensionEvents(props: Props) {
 
 function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSecret, openSetup }: Props) {
   const events = useEventRules(spaceId, extension.id)
+  const lately = useRef<HTMLElement>(null)
   const { rules, error, load } = events
   const { card, workflows } = useEventCards({
     spaceId,
@@ -59,6 +60,16 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
   const gone = [...new Set(rules?.subscriptions.map((on) => on.event))].filter((name) => !names.has(name))
   // Who gave the secret for events wants answers, and nothing starts yet.
   const unfinished = openSetup && extension.setup?.answer && !unsigned && rules?.subscriptions.length === 0
+  // A workflow is on, and the list alone keeps it from ever starting.
+  const nobody =
+    !unsigned &&
+    !!rules?.subscriptions.length &&
+    !rules.open_to_everyone &&
+    !rules.senders.some((sender) => sender.allowed)
+  const toRefused = () => {
+    lately.current?.parentElement?.scrollIntoView({ block: 'start' })
+    lately.current?.focus({ preventScroll: true })
+  }
   return (
     <>
       {unfinished && (
@@ -69,6 +80,30 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
           <Button variant="primary" onClick={openSetup}>
             Go on
           </Button>
+        </div>
+      )}
+      {nobody && (
+        <div className="extension-error event-changed extension-unfinished">
+          {rules.senders.length ? (
+            <>
+              <span>
+                <b>Something arrived from {extension.title}, but nothing started:</b> you have not allowed anyone yet.
+              </span>
+              <Button variant="primary" onClick={toRefused}>
+                See who sent it
+              </Button>
+            </>
+          ) : (
+            <>
+              <span>
+                <b>Nothing starts until you allow someone:</b> whoever sends the first event shows up further down, with
+                an Allow button.
+              </span>
+              <Button variant="quiet" onClick={toRefused}>
+                Show where
+              </Button>
+            </>
+          )}
         </div>
       )}
       <section className="stack pref-group">
@@ -116,7 +151,7 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
         )}
         {rules && <WebhookAddress extension={extension} url={extension.webhook_url} />}
       </section>
-      {rules && <Allowlist spaceId={spaceId} extension={extension} events={events} rules={rules} />}
+      {rules && <Allowlist spaceId={spaceId} extension={extension} events={events} rules={rules} lately={lately} />}
     </>
   )
 }

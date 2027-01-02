@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { XIcon } from '@phosphor-icons/react'
 import { allowSender, removeSender, setOpenToEveryone, type EventRules, type ExtensionInfo } from '../../api'
 import { Button } from '../../ui/Button'
@@ -19,19 +19,20 @@ export function Allowlist({
   extension: { id, title },
   events: { busy, change },
   rules,
+  lately,
 }: {
   spaceId: string
   extension: ExtensionInfo
   events: Rules
   rules: EventRules
+  /** The heading of the refused senders, which the page leads to. */
+  lately: RefObject<HTMLElement | null>
 }) {
   const [sender, setSender] = useState(() => eventDraftOf(spaceId, id).sender ?? '')
   const [failure, setFailure] = useState<{ text: string; refused: boolean }>()
   const [all, showAll] = useState(false)
   const [asking, ask] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
-  const onList = useRef<HTMLElement>(null)
-  const lately = useRef<HTMLElement>(null)
   const allowed = rules.senders.filter((s) => s.allowed)
   // The newest first, but strangers write these rows while the owner reads them.
   const { shown: refused, list: strangers, hits } = useRowsInPlace(rules.senders.filter((s) => !s.allowed), busy)
@@ -49,7 +50,7 @@ export function Allowlist({
     setFailure(undefined)
     setMoved(undefined)
     // The next one has moved up into the row. After the last one, the heading.
-    const next = () => strangers.ref.current?.children[row!]?.querySelector('button') ?? lately.current ?? onList.current
+    const next = () => strangers.ref.current?.children[row!]?.querySelector('button') ?? lately.current
     const failed = await change(request, row === undefined ? undefined : next)
     setFailure(failed && { text: failed.message, refused: row !== undefined })
     return !failed
@@ -82,9 +83,7 @@ export function Allowlist({
           ? `Everyone who can send an event through ${title}, on this list or not.`
           : 'Only the people on this list. Polvo ignores the events of everyone else.'}
       </p>
-      <strong ref={onList} tabIndex={-1}>
-        On the list
-      </strong>
+      <strong>On the list</strong>
       {allowed.length ? (
         <ul className="event-senders" aria-label="People who may start work">
           {allowed.map((s) => (
@@ -187,11 +186,12 @@ export function Allowlist({
           </div>
         )}
       </div>
-      {refused.length > 0 && (
-        <div className="event-note">
-          <strong ref={lately} tabIndex={-1}>
-            Refused lately
-          </strong>
+      <div className="event-note event-lately">
+        <strong ref={lately} tabIndex={-1}>
+          Refused lately
+        </strong>
+        {refused.length ? (
+          <>
           <p id="event-refused">
             They were not on the list, so their event started nothing. Allow puts a person on the list: from then on
             they can start every workflow that is on. The refused message stays refused. What it says is no proof of
@@ -243,8 +243,11 @@ export function Allowlist({
               </Button>
             </div>
           )}
-        </div>
-      )}
+          </>
+        ) : (
+          <p>Nobody yet. Whoever is refused because they are not on the list shows here, with an Allow button.</p>
+        )}
+      </div>
     </section>
   )
 }

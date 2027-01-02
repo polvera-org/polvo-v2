@@ -381,7 +381,7 @@ test('the owner decides who may start work, and sees how the last event went', a
   await expect(open).not.toBeChecked()
 })
 
-test('by keyboard, the focus goes from one refused sender to the next, and then to a heading', async ({ page }) => {
+test('by keyboard, the focus goes from one refused sender to the next, and then to their heading', async ({ page }) => {
   sql(polvo, `DELETE FROM extension_senders`)
   for (let n = 1; n <= 3; n++) refuse(`U0OTHER${n}`, 'hello?', `2026-12-2${4 - n}T07:00:00.000Z`)
   await openDemo(page)
@@ -397,13 +397,14 @@ test('by keyboard, the focus goes from one refused sender to the next, and then 
   const allowed = async () => (await rules(page)).senders.filter((s: { allowed: boolean }) => s.allowed).length
   expect(await allowed()).toBe(1)
 
-  // After the last row, the heading of the list. After the only one, the list of who may start work.
+  // After the last row, the heading of the list, which stays and says that nobody is left.
+  const heading = page.locator('strong', { hasText: 'Refused lately' })
   await allow(3).press('Enter')
-  await expect(page.locator('strong', { hasText: 'Refused lately' })).toBeFocused()
+  await expect(heading).toBeFocused()
   await allow(2).press('Enter')
-  const list = page.locator('strong', { hasText: 'On the list' })
-  await expect(list).toBeFocused()
-  await expect(list).toBeInViewport()
+  await expect(heading).toBeFocused()
+  await expect(heading).toBeInViewport()
+  await expect(page.getByText('Nobody yet. Whoever is refused')).toBeVisible()
   expect(await allowed()).toBe(3)
 })
 

@@ -346,16 +346,31 @@ test('GitHub, from a token to a comment on a pull request whose checks failed', 
     await expect(page.locator('.setup')).not.toContainText(/message|answer/i, { useInnerText: true })
     await page.getByText('Read the exact file that you approve').click()
     await expect(page.getByRole('region', { name: 'workflows/explain-failed-checks.yaml' })).toContainText('once_per_commit')
+    await expect(page.getByRole('listitem').filter({ hasText: 'At first, nothing starts' })).toBeVisible()
     await look(page, 'github-5-agent')
     await page.getByRole('button', { name: 'Let Polvo do this' }).click()
 
     // Who sent it is not on the list yet. Once allowed, the next end of the checks gets its comment.
     await expect(page.getByText('Nobody yet, so nobody can start work.')).toBeVisible()
+    await expect(page.getByText('Nothing starts until you allow someone')).toBeVisible()
+    await expect(page.getByText('Nobody yet. Whoever is refused')).toBeVisible()
+    await look(page, 'github-6-nobody-allowed')
     expect(await deliver(failed)).toBe(200)
     await expect(page.getByText('Sender: Codertocat')).toBeVisible()
-    await look(page, 'github-6-refused')
+    await expect(page.getByText('Something arrived from GitHub, but nothing started')).toBeVisible()
+    await look(page, 'github-7-refused')
     expect(gitHub.comments).toEqual([])
-    await api(page, 'PUT', `/spaces/${spaceId}/extensions/github/allowlist/${failed.sender.id}`)
+    // One click from Allow, by keyboard too.
+    await page.getByRole('button', { name: 'See who sent it' }).press('Enter')
+    const allow = page.getByRole('button', { name: `Allow ${failed.sender.id}` })
+    await expect(page.locator('strong', { hasText: 'Refused lately' })).toBeFocused()
+    await expect(allow).toBeInViewport()
+    await shots(page, 'github-8-at-allow')
+    await page.keyboard.press('Tab')
+    await expect(allow).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('nothing started')).toHaveCount(0)
+    await expect(page.getByText('Nothing starts until you allow')).toHaveCount(0)
     const again = async (time: string) => {
       failed.check_suite.updated_at = time
       expect(await deliver(failed)).toBe(200)
