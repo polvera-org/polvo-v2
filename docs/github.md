@@ -2,6 +2,8 @@
 
 GitHub comes with Polvo as an extension ([`extensions/github`](../extensions/github); [the guide](extensions.md) says what an extension is). With it, a workflow can start when checks finish, when a review is wanted, or when someone comments. Agents and workflows can read a pull request and comment on it.
 
+**The example may never start for what your agents push.** The workflow that the setup turns on, [a failed check, explained](#the-example-a-failed-check-explained), starts only when the sender of the finished check is allowed, and the agents' own account must not be. GitHub probably names that account after its push; a run with the real GitHub has to show it. Until then, when nothing starts, someone who is allowed runs the checks again on GitHub. Do not allow the agents' account instead: what it writes with `gh` would start work too.
+
 **Never tried for real yet.** The tests use GitHub's own examples of a webhook and a stand-in for its API. What only the real one can show is under [Not checked with the real GitHub](#not-checked-with-the-real-github).
 
 Polvo writes the folder `extensions/github` again at each start, as it does [with Slack's](slack.md#the-folder-is-polvos): a folder of your own with that name is replaced. A connection that a space has saved under the name `github` then belongs to this extension.
@@ -13,7 +15,7 @@ You need a Polvo that GitHub can reach ([`--public-url`](install.md#run-on-a-vps
 1. **Make a token for the agents.** A link opens GitHub with the rights filled in.
 2. **Make up a secret.** A long random text. Keep it until the next part is done: Polvo does not show it again.
 3. **Add the webhook on GitHub,** with the address that the page shows now, the content type `application/json`, the same secret, and the single events **Check suites**, **Pull requests** and **Issue comments**. Several repositories can use the same address and secret.
-4. **Choose who answers.** You pick an agent and approve the workflow [`explain-failed-checks`](#the-example-a-failed-check-explained).
+4. **Choose the agent.** You pick an agent and approve the workflow [`explain-failed-checks`](#the-example-a-failed-check-explained).
 5. **Say who may start work.** The setup ends on the page of GitHub, where nobody is allowed yet: see [Who may start work](#who-may-start-work).
 
 **The first `ping` passes.** GitHub sends it as soon as the webhook exists. The token and the secret are in Polvo by then, so GitHub shows `200` at the first delivery, and the part on Polvo's page turns to done by itself. With another secret, GitHub shows `401` and the page says that the secret does not match: give it again, then press **Redeliver** at the `ping`. Until you press **Continue**, Polvo answers only the first signed request with `200`; a second webhook that you add before that shows `401` at its `ping`.
@@ -58,13 +60,17 @@ Without a public address, the page sets up the token alone: the actions work, an
 
 An agent calls them with `run_action`; a workflow runs them as `action` steps. Both take `repository` (`owner/name`) and `number`. Without the two, in a run that an event of GitHub started, they use those of the event.
 
-**`github.read-pull-request`** answers with `title`, `text` (the description, cut at 6,000 characters), `url`, `state` (`open`, `closed` or `merged`), `draft`, `author`, `own` (it is of the token's account), `branch`, `commit` (the last one) and `checks`:
+**`github.read-pull-request`** answers with `title`, `text` (the description, cut at 6,000 characters), `url`, `state` (`open`, `closed` or `merged`), `draft`, `author`, `own` (it is of the token's account), `branch`, `commit` (the last one) and `checks`. Other people can write the title, the text and the names of the branch, the workflows, the jobs and the steps. Each of these names is one line of at most 100 characters. In `checks`:
 
 - `state` is `failed` as soon as one job failed, also while others run. Else it is `running`, `passed`, `stopped` (cancelled, or waiting for a person) or `none`.
 - `failed` has the first 20 failed jobs: `check` (workflow and job), `step` and `log`, the page of the job with its log. `failed_in_all` counts them all.
+- A run that was skipped does not replace an older one of the same workflow, so a failure stays.
+- The whole answer fits in the 12,000 characters that the next step reads: the description is cut further first, and failed jobs are left out last.
 - With `only_unreported_failure: true` it skips unless there is a failure to report: the pull request is open and the account's own, a job failed on its last commit, the event was about that commit, and the account has not [reported it](#what-stops-a-loop) yet.
 
-**`github.comment`** posts `text`, or without it the result of the step that `result` names, and answers with the `url`. Without a text it skips. With `once_per_commit: true` it skips when the account posted such a comment for this commit before.
+**`github.comment`** posts `text`, or without it the result of the step that `result` names, and answers with the `url`. Without a text it skips. With `once_per_commit: true` it skips when the account posted such a comment for this commit before, and the comment begins with the commit that it is about.
+
+**A comment notifies nobody by an `@name`,** because the text can quote a stranger, such as in a line of a log. Polvo puts a character that nobody sees behind each `@`. So `@types/node` copied from such a comment has it too.
 
 When GitHub refuses, the error has its code and what to do. When no answer came to a comment, the error says that it may be posted. Nothing is tried again.
 
@@ -90,7 +96,7 @@ Only the accounts on the allowlist, which starts empty. Someone who is not on it
 - **If you allow a bot or `ghost`,** you allow everything that GitHub sends in its name.
 - **If you allow a person, you allow their apps too.** An app that someone authorized on GitHub can comment in their name, and that comment comes with their number.
 
-**What the example needs from this.** It starts when the sender of a finished check is on the list, and it acts only on pull requests of the agents' account. If GitHub names the agents' own account as the sender after a push of theirs, which is [not checked](#not-checked-with-the-real-github), such an end of the checks starts nothing. It then starts when someone on the list sets the checks off, such as by running them again.
+**What the example needs from this.** It starts when the sender of a finished check is on the list, and it acts only on pull requests of the agents' account. So it may never start for their own pushes, as [the top of this page](#github) says; who the sender is then is [not checked](#not-checked-with-the-real-github).
 
 The list decides who starts work, not whose words an agent reads: on a public repository, a stranger writes the title of a pull request and the comments around it. An agent that strangers can write to belongs in a space of its own.
 
@@ -102,7 +108,7 @@ What an agent does on GitHub comes back as an event. Three things keep that from
 
 | What comes back | What stops it |
 | --- | --- |
-| A comment of `github.comment` | It ends with a mark that GitHub does not show, `<!-- polvo:github.comment -->`. Polvo drops a comment whose last line is that mark, whoever wrote it |
+| A comment of `github.comment` | It ends with a mark that GitHub does not show, `<!-- polvo:github.comment -->`. Polvo drops a comment whose whole last line is that mark, whoever wrote it |
 | **A comment that the agent writes with `gh`** | **Only the allowlist.** It has no mark, and nothing in the event says that an agent wrote it |
 | Checks that run after a push of the agent | The allowlist. And the example comments once for each commit at most, only when a job failed, and pushes nothing |
 
@@ -123,7 +129,7 @@ Look at GitHub's list of recent deliveries, on the page of the webhook, and at t
 | `401` | Maybe that the secret does not match | The secret differs or is missing, or the setup was not finished with **Continue**. For a webhook without a secret, the server's log says that the header `x-hub-signature-256` is missing. |
 | `413` | Nothing new | The request is over 256 KiB. GitHub does not send it again by itself. |
 
-- **The checks failed and no comment came:** open the chat of the pull request in Polvo. The step that ended the run says why, such as that the pull request is not of the agent's own account.
+- **The checks failed and no comment came:** look at **Refused lately** first. If the agents' account is there, do not allow it: someone who is allowed runs the checks again. Otherwise open the chat of the pull request in Polvo. The step that ended the run says why, such as that the pull request is not of the agent's own account.
 - **Redeliver does nothing for two days.** GitHub's button sends the same body again, and Polvo knows it by its signature for two days at least, also when reading it failed the first time. GitHub shows `200`, and no work starts. Make a new event instead: a new comment, a new request for a review, or checks that run again. A delivery that was answered with `401` was not kept, so **Redeliver** works for it once the cause is gone.
 
 ## Not checked with the real GitHub
@@ -131,6 +137,7 @@ Look at GitHub's list of recent deliveries, on the page of the webhook, and at t
 - Who the sender of a finished check is: for GitHub Actions after a push of the agents' account and after someone runs the checks again, for other apps, and when `ghost` comes.
 - Who the sender of an automatic request for a review is, such as one by CODEOWNERS or to a team. If it is the author of the pull request, a stranger's is refused.
 - Whether GitHub gives the comment back with its mark as the last line, in the webhook and in the list of comments.
+- Whether the character behind an `@` keeps GitHub from notifying that person.
 - Whether the two rights of the token are enough, also for a private repository, and whether GitHub's form takes them from the link.
 - Whether the `ping` arrives and passes as the setup says.
 - Whether an agent can read the log of a failed job with `gh`, and how good its explanation is.

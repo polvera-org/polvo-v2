@@ -318,6 +318,7 @@ test('GitHub, from a token to a comment on a pull request whose checks failed', 
     // The token and the secret come before the address.
     await expect(now(page).getByRole('heading')).toHaveText('Make a token for the agents')
     const address = (await info()).webhook_url as string
+    await expect(page.getByText('may never start for what the agents push themselves')).toBeVisible()
     await expect(page.getByText(address)).toHaveCount(0)
     await look(page, 'github-1-token')
     await page.getByText('The repository is not in GitHub').click()
@@ -340,11 +341,13 @@ test('GitHub, from a token to a comment on a pull request whose checks failed', 
     await look(page, 'github-4-connected')
     await page.getByRole('button', { name: 'Continue' }).click()
 
-    await expect(title(page, 'Who answers in GitHub?')).toBeFocused()
+    // A finished check is no message, and nobody waits for an answer.
+    await expect(title(page, 'Which agent works for GitHub?')).toBeFocused()
+    await expect(page.locator('.setup')).not.toContainText(/message|answer/i, { useInnerText: true })
     await page.getByText('Read the exact file that you approve').click()
     await expect(page.getByRole('region', { name: 'workflows/explain-failed-checks.yaml' })).toContainText('once_per_commit')
-    await look(page, 'github-5-who-answers')
-    await page.getByRole('button', { name: 'Let Polvo answer' }).click()
+    await look(page, 'github-5-agent')
+    await page.getByRole('button', { name: 'Let Polvo do this' }).click()
 
     // Who sent it is not on the list yet. Once allowed, the next end of the checks gets its comment.
     await expect(page.getByText('Nobody yet, so nobody can start work.')).toBeVisible()

@@ -16,7 +16,10 @@ import { onFor } from './steps'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
-/** The second stage: the owner picks the agent that answers, and approves exactly what it runs. */
+/**
+ * The second stage: the owner picks the agent, and approves exactly what it runs. Only a setup with something to try
+ * is about a person who writes and gets an answer. For any other, such as a finished check, it speaks of events.
+ */
 export function WhoAnswers({
   spaceId,
   extension,
@@ -42,6 +45,7 @@ export function WhoAnswers({
 }) {
   const { title } = extension
   const { defaultModel, noModel, connect } = useContext(ModelContext)
+  const talks = way.stages.includes('try')
   const canAnswer = (agent: Agent) => !noModel && !!(agent.useDefault ? defaultModel.model : agent.model)
   const on = answer.events.map((event) => onFor(rules, event, answer.workflow))
   const current = on.find(Boolean)?.agent_id
@@ -107,7 +111,11 @@ export function WhoAnswers({
     </pre>
   )
   return (
-    <Frame way={way} title={`Who answers in ${title}?`} lead="One agent reads each message and writes the answer.">
+    <Frame
+      way={way}
+      title={talks ? `Who answers in ${title}?` : `Which agent works for ${title}?`}
+      lead={talks ? 'One agent reads each message and writes the answer.' : `One agent works on what happens in ${title}.`}
+    >
       <section>
         <h3>Agent</h3>
         <SearchSelect
@@ -133,21 +141,21 @@ export function WhoAnswers({
               </Button>
             }
           >
-            <b>{agent.name} has no model yet, so it cannot answer.</b> Connect one, then come back here.
+            <b>{agent.name} has no model yet, so it cannot work.</b> Connect one, then come back here.
           </Notice>
         )}
       </section>
       {others.length > 0 && (
         <Notice>
-          <b>{list.format(others)} already starts for messages from {title}.</b> With this one, both run. You can turn one
+          <b>{list.format(others)} already starts for the same in {title}.</b> With this one, both run. You can turn one
           off on the page of {title}.
         </Notice>
       )}
       <section>
-        <h3>What a message from {title} can reach</h3>
+        <h3>What {talks ? 'a message' : 'an event'} from {title} can reach</h3>
         <p>
-          The person who writes it can talk an agent into anything the agent is able to do. So turn this on only if you
-          are fine with that for all of this:
+          {talks ? 'The person who writes it' : 'Whoever wrote what the agent reads'} can talk the agent into anything that it
+          is able to do. So turn this on only if you are fine with that for all of this:
         </p>
         {error && added && (
           <Failed retry={() => void addFile()}>
@@ -172,11 +180,20 @@ export function WhoAnswers({
         <p>Too much? Choose an agent with fewer projects and credentials.</p>
       </section>
       <section>
-        <h3>What happens with a message</h3>
+        <h3>What happens with {talks ? 'a message' : 'an event'}</h3>
         <ol className="setup-does">
-          <li>Polvo ignores it unless you allowed the person.{way.stages.includes('try') && ' You do that in the next step.'}</li>
-          <li>{agent.name} reads it and writes an answer.</li>
-          <li>Polvo sends the answer to where the message came from.</li>
+          {talks ? (
+            <>
+              <li>Polvo ignores it unless you allowed the person. You do that in the next step.</li>
+              <li>{agent.name} reads it and writes an answer.</li>
+              <li>Polvo sends the answer to where the message came from.</li>
+            </>
+          ) : (
+            <>
+              <li>Polvo ignores it unless you allowed the account that set it off. You do that next, on the page of {title}.</li>
+              <li>{agent.name} does what the file below says.</li>
+            </>
+          )}
         </ol>
         {changed && (
           <p className="field-error" role="alert">
@@ -199,7 +216,7 @@ export function WhoAnswers({
       </section>
       <Bar close={way.close} error={failure}>
         <Button variant="primary" disabled={!canAnswer(agent) || (!review && !approved) || events.busy} onClick={() => void approve()}>
-          {approved ? 'Continue' : `Let ${agent.name} answer`}
+          {approved ? 'Continue' : `Let ${agent.name} ${talks ? 'answer' : 'do this'}`}
         </Button>
       </Bar>
     </Frame>
