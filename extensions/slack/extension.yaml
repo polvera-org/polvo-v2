@@ -63,7 +63,7 @@ setup:
       address_check: true
       help:
         text: |-
-          1. The **Request URL** in Slack is exactly the address below.
+          1. The **Request URL** in Slack is exactly the address above.
           2. The secret that you gave Polvo is the **Signing Secret** of this app, not its **Client Secret**.
           3. Slack can reach Polvo from the internet. To try it, open Polvo on a phone with its Wi-Fi off.
     - title: Install the app

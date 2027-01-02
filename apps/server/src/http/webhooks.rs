@@ -30,7 +30,7 @@ pub(super) async fn webhook_handler(
     let taken = tokio::task::spawn_blocking(move || take(&state, &token, &headers, &body)).await;
     match taken {
         Ok(Ok(Some(Taken::Challenge(challenge)))) => challenge.into_response(),
-        Ok(Ok(Some(Taken::Saved))) => StatusCode::OK.into_response(),
+        Ok(Ok(Some(Taken::Saved | Taken::Checked))) => StatusCode::OK.into_response(),
         Ok(Ok(None)) => (StatusCode::UNAUTHORIZED, "unauthorized").into_response(),
         // The service sends it again. The caller is told nothing of what failed.
         Ok(Err(err)) => failed(format!("{err:#}")),
@@ -48,10 +48,12 @@ enum Taken {
     Challenge(String),
     /// Now, or when the same request came before.
     Saved,
+    /// The first signed request during a setup. It only shows that the address works.
+    Checked,
 }
 
 /// None for every request that is refused, whatever the reason: no connection has the token, the
-/// one that has it is only being set up and the request is no setup challenge, the extension
+/// one that has it is only being set up and the address was checked already, the extension
 /// cannot be read or takes no webhook, the secret is missing, the signature or the time is wrong,
 /// or the body is not text.
 fn take(
@@ -93,6 +95,10 @@ fn take(
             if err == SignatureError::InvalidSignature && !checked && !refused {
                 state.storage.note_webhook_refusal(&space_id, &id)?;
             }
+            // A webhook without a secret, or a wrong name in the manifest. No value is logged.
+            if let SignatureError::MissingHeader(header) = &err {
+                tracing::warn!(%space_id, extension_id = %id, %header, "refused a webhook request: the header of its signature is missing");
+            }
             return Ok(None);
         }
     };
@@ -105,7 +111,9 @@ fn take(
         return Ok(Some(Taken::Challenge(challenge)));
     }
     if !connected {
-        return Ok(None);
+        // A service without a challenge sends something signed to see whether the address works,
+        // such as GitHub's `ping`, and shows the answer to the owner.
+        return Ok((!checked).then_some(Taken::Checked));
     }
     let Ok(body) = std::str::from_utf8(body) else {
         return Ok(None);

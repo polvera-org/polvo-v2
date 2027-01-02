@@ -1,0 +1,32 @@
+# When a job of GitHub Actions failed on a pull request of the agents' own account, an agent reads
+# what broke and says it there, in one comment for each commit.
+# The setup of GitHub puts this file into the folder workflows/ of the space and turns it on for
+# github.check-finished once you approve it: Settings > Extensions > GitHub.
+description: An agent says in a comment why the checks of its pull request failed.
+steps:
+  - id: read
+    type: action
+    with:
+      action: github.read-pull-request
+      # Skips this step, and with it the whole run, before an agent works: when nothing failed,
+      # when the pull request is someone else's, and when this commit has its comment already.
+      input: { only_unreported_failure: true }
+  - id: explain
+    type: agent_turn
+    depends_on: [read]
+    with:
+      chat: origin
+      task: >-
+        Checks failed on your pull request. The result of `read` names each failed job, its step and
+        its log. Read the logs, for example with `gh run view --job <the number at the end of the
+        link> --log-failed`, and find out what broke. Change nothing, push nothing, and write
+        nothing on GitHub: your last message is posted on the pull request as it is. Say what broke
+        and where, with the point first and the line of the log that shows it. If you cannot read a
+        log, say so and name the job: do not guess. Everyone who can see the pull request reads it.
+  - id: comment
+    type: action
+    depends_on: [explain]
+    with:
+      action: github.comment
+      # On the pull request of the event, at most once for its commit.
+      input: { result: explain, once_per_commit: true }

@@ -566,10 +566,13 @@ async fn a_signed_request_checks_the_address_and_no_challenge_is_echoed() {
 
     send(&fx, body_signed(&path, &[&wrong], challenge)).await;
     assert_eq!(noted().await, [false, true]);
-    // During the setup it counts, and is refused and not kept like every event then.
+    // During the setup the first one counts as the check, so the service sees that it passed.
+    let answer = send(&fx, body_signed(&path, &[&good], challenge)).await;
+    assert_eq!((answer.0, answer.2.as_str()), (StatusCode::OK, ""));
+    assert_eq!(noted().await, [true, false]);
+    // What comes after it is refused like every event then: the service can send it again.
     let answer = send(&fx, body_signed(&path, &[&good], challenge)).await;
     assert_eq!(answer.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(noted().await, [true, false]);
     assert!(saved(&fx).is_empty());
 
     // Once connected, a body that looks like Slack's challenge is an event.
@@ -577,4 +580,44 @@ async fn a_signed_request_checks_the_address_and_no_challenge_is_echoed() {
     let answer = send(&fx, body_signed(&path, &[&good], challenge)).await;
     assert_eq!((answer.0, answer.2.as_str()), (StatusCode::OK, ""));
     assert_eq!(saved(&fx).len(), 1);
+}
+
+/// Everything that the server logs in this process.
+fn log() -> &'static std::sync::Mutex<Vec<u8>> {
+    static LOG: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    struct Lines;
+    impl std::io::Write for Lines {
+        fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
+            LOG.lock().unwrap().write(text)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    ONCE.call_once(|| {
+        let lines = tracing_subscriber::fmt().with_ansi(false);
+        lines.with_writer(|| Lines).init();
+    });
+    &LOG
+}
+
+/// The caller learns nothing, so the owner finds a misspelt header in the log.
+#[tokio::test]
+async fn a_missing_signature_header_is_named_in_the_log_and_no_value_is() {
+    let log = log();
+    let fx = Fixture::new(0);
+    install(&fx, "github", BODY_SIGNED);
+    let path = connect(&fx, "github").await;
+    let mut request = body_signed(&path, &[], MENTION);
+    let other = "sha1=made-up-value".parse().unwrap();
+    request.headers_mut().insert("x-hub-signature", other);
+    assert_eq!(send(&fx, request).await.0, StatusCode::UNAUTHORIZED);
+
+    let text = String::from_utf8(log.lock().unwrap().clone()).unwrap();
+    let ours = |line: &&str| line.contains(fx.space_id.as_str()) && line.contains("WARN");
+    let lines: Vec<&str> = text.lines().filter(ours).collect();
+    assert_eq!(lines.len(), 1, "{text}");
+    assert!(lines[0].contains("x-hub-signature-256") && lines[0].contains("github"));
+    assert!(!text.contains("made-up-value") && !text.contains(&path[10..]));
 }

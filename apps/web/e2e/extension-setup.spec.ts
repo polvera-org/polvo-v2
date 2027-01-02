@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
@@ -31,7 +32,7 @@ setup:
     - title: Let Demo check the address
       text: Press **Verify** in Demo.
       address_check: true
-      help: { text: Demo has exactly the address below. }
+      help: { text: Demo has exactly the address above. }
     - title: Install the app
       text: Then copy the token.
       fields: [token]
@@ -260,6 +261,121 @@ test('from not connected to a bot that answers', async ({ page }) => {
   await expect(title(page, 'Demo works')).toBeVisible()
   await page.getByRole('button', { name: 'Open the chat' }).first().click()
   await expect(page.getByRole('region', { name: 'Chat with Polvo' })).toBeVisible()
+})
+
+/** Stands in for GitHub: pull request 2 is of the token's account, and its last commit has a failed job. */
+async function fakeGitHub(commit: string) {
+  const comments: { user: { id: number }; body: string }[] = []
+  const user = { id: 7, login: 'octobot' }
+  const job = { name: 'test', conclusion: 'failure', html_url: 'https://github.com/job/2', steps: [] }
+  const run = { id: 10, workflow_id: 1, event: 'push', name: 'CI', conclusion: 'failure', html_url: '' }
+  const pull = { html_url: '', title: 'Update', body: 'Why', state: 'open', user, head: { ref: 'update', sha: commit } }
+  const server = createServer(async (request, response) => {
+    let sent = ''
+    for await (const piece of request) sent += piece
+    if (request.method === 'POST') comments.push({ user, body: JSON.parse(sent).body })
+    const path = request.url!.split('?')[0]
+    const answer = path.endsWith('/user')
+      ? user
+      : path.endsWith('/jobs')
+        ? { jobs: [job] }
+        : path.endsWith('/actions/runs')
+          ? { workflow_runs: [run] }
+          : path.endsWith('/comments')
+            ? request.method === 'POST' ? { html_url: 'https://github.com/comment/1' } : comments
+            : pull
+    response.setHeader('Content-Type', 'application/json').end(JSON.stringify(answer))
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const { port } = server.address() as { port: number }
+  return { url: `http://127.0.0.1:${port}`, comments, stop: () => server.close() }
+}
+
+test('GitHub, from a token to a comment on a pull request whose checks failed', async ({ page }) => {
+  test.setTimeout(90_000)
+  const body = (name: string) => JSON.parse(readFileSync(`apps/server/tests/fixtures/github/${name}.json`, 'utf8'))
+  const failed = body('check_suite.completed')
+  failed.check_suite.conclusion = 'failure'
+  const gitHub = await fakeGitHub(failed.check_suite.head_sha)
+  process.env.GITHUB_API_URL = gitHub.url
+  try {
+    await start(page, 4334, '--public-url', 'https://polvo.example.com')
+    const info = async () => {
+      const { extensions } = await api(page, 'GET', `/spaces/${spaceId}/extensions`)
+      return extensions.find((one: { id: string }) => one.id === 'github')
+    }
+    const deliver = async (message: object, secret = SECRET) => {
+      const text = JSON.stringify(message)
+      const signature = createHmac('sha256', secret).update(text).digest('hex')
+      const { pathname } = new URL((await info()).webhook_url)
+      const headers = { 'x-hub-signature-256': `sha256=${signature}` }
+      return (await fetch(polvo.url + pathname, { method: 'POST', headers, body: text })).status
+    }
+    await openDemo(page)
+    await page.getByRole('button', { name: 'All extensions' }).click()
+    await page.getByRole('button', { name: /^GitHub/ }).click()
+
+    // The token and the secret come before the address.
+    await expect(now(page).getByRole('heading')).toHaveText('Make a token for the agents')
+    const address = (await info()).webhook_url as string
+    await expect(page.getByText(address)).toHaveCount(0)
+    await look(page, 'github-1-token')
+    await page.getByText('The repository is not in GitHub').click()
+    await look(page, 'github-1-token-help')
+    await paste(page, 'Access token', 'github_pat_made-up')
+    await expect(now(page).getByRole('heading')).toHaveText('Make up a secret')
+    await expect(page.getByText(address)).toHaveCount(0)
+    await look(page, 'github-2-secret')
+    await paste(page, 'Webhook secret', SECRET)
+    await expect(now(page).getByRole('heading')).toHaveText('Add the webhook on GitHub')
+    await expect(page.getByText(address, { exact: true })).toBeVisible()
+    await look(page, 'github-3-webhook')
+
+    // The secret on GitHub is another one, and then it is right: GitHub sees that its ping passed.
+    expect(await deliver(body('ping'), 'another')).toBe(401)
+    await expect(page.getByText('GitHub asked, but the Webhook secret does not match.')).toBeVisible()
+    await look(page, 'github-3-wrong-secret')
+    expect(await deliver(body('ping'))).toBe(200)
+    await expect(now(page)).toHaveCount(0)
+    await look(page, 'github-4-connected')
+    await page.getByRole('button', { name: 'Continue' }).click()
+
+    await expect(title(page, 'Who answers in GitHub?')).toBeFocused()
+    await page.getByText('Read the exact file that you approve').click()
+    await expect(page.getByRole('region', { name: 'workflows/explain-failed-checks.yaml' })).toContainText('once_per_commit')
+    await look(page, 'github-5-who-answers')
+    await page.getByRole('button', { name: 'Let Polvo answer' }).click()
+
+    // Who sent it is not on the list yet. Once allowed, the next end of the checks gets its comment.
+    await expect(page.getByText('Nobody yet, so nobody can start work.')).toBeVisible()
+    expect(await deliver(failed)).toBe(200)
+    await expect(page.getByText('Sender: Codertocat')).toBeVisible()
+    await look(page, 'github-6-refused')
+    expect(gitHub.comments).toEqual([])
+    await api(page, 'PUT', `/spaces/${spaceId}/extensions/github/allowlist/${failed.sender.id}`)
+    const again = async (time: string) => {
+      failed.check_suite.updated_at = time
+      expect(await deliver(failed)).toBe(200)
+    }
+    await again('2019-05-15T16:00:00Z')
+    await expect.poll(() => gitHub.comments.length, { timeout: 20_000 }).toBe(1)
+    expect(gitHub.comments[0].body).toMatch(new RegExp(`<!-- polvo:github.comment ${failed.check_suite.head_sha} -->$`))
+
+    // The checks fail once more on the same commit: that run ends with nothing to do.
+    await again('2019-05-15T17:00:00Z')
+    const runs = async () => {
+      const { threads } = await api(page, 'GET', `/spaces/${spaceId}`)
+      const lists = await Promise.all(
+        threads.map((one: { id: string }) => api(page, 'GET', `/spaces/${spaceId}/workflows/runs?origin_thread_id=${one.id}`)),
+      )
+      return lists.flatMap(({ runs }) => runs).map((run: { state: string }) => run.state)
+    }
+    await expect.poll(runs, { timeout: 20_000 }).toEqual(['done', 'done'])
+    expect(gitHub.comments).toHaveLength(1)
+  } finally {
+    delete process.env.GITHUB_API_URL
+    gitHub.stop()
+  }
 })
 
 test('when nothing comes for a minute, the page says what to look at, and the next part opens', async ({ page }) => {
