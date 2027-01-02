@@ -242,6 +242,18 @@ async fn an_event_has_no_invisible_characters() {
 }
 
 #[tokio::test]
+async fn a_word_with_an_invisible_joiner_or_hyphen_stays_one_word() {
+    // Persian and Sinhala words, an English one with a soft hyphen, and a family of three emoji.
+    let said = "می\u{200c}روم ශ්\u{200d}රී co\u{ad}operate 👨\u{200d}👩\u{200d}👧";
+    let comment = with(COMMENT, &[("/comment/body", json!(said))]);
+    let comment = received(&comment).await.unwrap().text;
+    assert!(
+        comment.ends_with("\n\nمیروم ශ්රී cooperate 👨👩👧"),
+        "{comment}"
+    );
+}
+
+#[tokio::test]
 async fn a_ping_and_every_other_kind_and_action_are_dropped() {
     assert_eq!(received(PING).await, None);
     assert_eq!(received(r#"{ "ref": "refs/heads/main" }"#).await, None);
