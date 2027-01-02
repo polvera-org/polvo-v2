@@ -122,6 +122,7 @@ receive:
         manifest.webhook,
         Some(WebhookConfig {
             signing: WebhookSigning::SlackV0,
+            headers: Vec::new(),
             secret: "signing_secret".into(),
         })
     );
@@ -241,5 +242,75 @@ receive:
     ] {
         let err = refused(&yaml);
         assert!(err.contains(why), "{yaml}\n--- error: {err}");
+    }
+}
+
+#[test]
+fn a_manifest_names_more_headers_for_receive_but_none_that_may_hold_a_credential() {
+    let read = |signing: &str, headers: &str| {
+        let text = format!(
+            "api: 0
+title: GitHub
+credentials: [{{ key: secret, label: Secret }}]
+webhook: {{ {signing}, secret: secret, headers: {headers} }}
+events: {{ comment: {{ description: Someone comments }} }}
+receive: {{ run: [python3, receive.py] }}
+"
+        );
+        read_manifest(&"github".parse().unwrap(), &text)
+            .map(|manifest| manifest.webhook.unwrap().headers)
+            .map_err(|err| format!("{err:#}"))
+    };
+    let github = "signing: hmac-sha256, signature_header: x-hub-signature-256";
+    let slack = "signing: slack-v0";
+
+    let named = read(github, "[x-github-event, x-github-delivery]").unwrap();
+    assert_eq!(named, ["x-github-event", "x-github-delivery"]);
+    assert!(read(slack, "[x-slack-retry-num, x-forwarded-for, forwarded]").is_ok());
+    assert!(read(github, "[]").unwrap().is_empty());
+    assert!(read(github, "[a, b, c, d, e, f, g, h]").is_ok());
+
+    for private in [
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "x-api-key",
+        "x-gitlab-token",
+        "x-telegram-bot-api-secret-token",
+        "x-forwarded-access-token",
+        "x-auth-request-email",
+        "x-amzn-oidc-accesstoken",
+        "x-amzn-oidc-data",
+        "x-goog-iap-jwt-assertion",
+        "cf-access-jwt-assertion",
+        "cf-access-client-secret",
+        "x-original-url",
+        "x-forwarded-uri",
+        "x-envoy-original-path",
+    ] {
+        let err = read(github, &format!("[x-github-event, {private}]")).unwrap_err();
+        assert!(err.contains("may hold a credential"), "{private}: {err}");
+    }
+    for (signing, headers, why) in [
+        (github, "[x-hub-signature-256]", "without naming it here"),
+        (slack, "[x-slack-signature]", "without naming it here"),
+        (
+            slack,
+            "[x-slack-request-timestamp]",
+            "without naming it here",
+        ),
+        (github, "[content-type]", "without naming it here"),
+        (
+            github,
+            "[X-GitHub-Event]",
+            "not the name of a header in lowercase",
+        ),
+        (github, "['']", "not the name of a header in lowercase"),
+        (github, "[x-a, x-a]", "has `x-a` twice"),
+        (github, "[a, b, c, d, e, f, g, h, i]", "more than 8"),
+        (github, "x-github-event", "expected a sequence"),
+    ] {
+        let err = read(signing, headers).unwrap_err();
+        assert!(err.contains(why), "{headers}: {err}");
     }
 }

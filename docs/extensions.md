@@ -38,7 +38,7 @@ extensions/slack/
 | `settings` | list of fields | Optional. Plain text a space may set. |
 | `actions` | map, by name | Optional. Each: `description` (text) and `run` (list of texts), both needed and not empty. |
 | `events` | map, by name | Each: `description` (text), needed and not empty. |
-| `webhook` | map | `signing`: `slack-v0` or `hmac-sha256`. `secret`: the `key` of one of the `credentials`. Both needed. `signature_header`: the name of a header, in lowercase; needed with `hmac-sha256` and refused with `slack-v0`. See [how a request is checked](#receive). |
+| `webhook` | map | `signing`: `slack-v0` or `hmac-sha256`. `secret`: the `key` of one of the `credentials`. Both needed. `signature_header`: the name of a header, in lowercase; needed with `hmac-sha256` and refused with `slack-v0`. `headers`: optional, a list of at most 8 more headers that `receive` gets; see [which it may name](#more-headers-for-receive). See [how a request is checked](#receive). |
 | `receive` | map | `run` (list of texts), needed and not empty. |
 | `setup` | map | Optional. What the page shows to set the extension up: see [The setup](#the-setup). |
 
@@ -50,7 +50,7 @@ extensions/slack/
 
 **When it is wrong,** except for a mistake in `setup`, the whole extension is refused with one sentence that names the key, such as ``unknown field `page` `` or ``extension.yaml has `api: 1`, and this Polvo reads only `api: 0` ``. The settings page lists the extension with that sentence, a call of one of its actions fails with it, and a webhook request for it gets `401` with the reason in the server's log. The checks and their words are in `read_manifest` and its tests in [`extensions/mod.rs`](../apps/server/src/extensions/mod.rs).
 
-[Slack's manifest](../extensions/slack/extension.yaml) uses every key but `signature_header`.
+[Slack's manifest](../extensions/slack/extension.yaml) uses every key but `signature_header` and `headers`.
 
 ## The setup
 
@@ -159,9 +159,10 @@ Read each with a fallback, and ignore keys you do not know: Polvo may add some. 
   webhook: { signing: hmac-sha256, signature_header: x-hub-signature-256, secret: webhook_secret }
   ```
 
-  The manifest says where the signature is and nothing else. A service that signs in another way needs a new scheme in the core.
+  Of the signature, the manifest says where it is and nothing else. A service that signs in another way needs a new scheme in the core.
 - **With `hmac-sha256` a request never gets too old,** because the service signs no time. Polvo knows a repeat by its signature and by the `id` of its event, each for two days at least. After that, someone who has a copy of a signed request and the address can send it again, and it starts the same work again. The same body is the same request, whatever its other headers say: when the service delivers it once more within that time, also because `receive` failed on it, Polvo answers `200` and does nothing.
 - **What the route refuses gets one answer,** `401` with the text `unauthorized`: an unknown token, an extension that cannot be read or has no `webhook`, a missing secret, a signature that is missing, sent twice or wrong, a wrong time, a body that is not UTF-8.
+- **A signature header that is missing leaves no trace:** the page shows neither a check nor a refusal, and the log says nothing. Two mistakes look like this: `signature_header` is misspelt, or the webhook was made at the service without a secret, so that the service signs nothing. When the service reports `401` and the page is silent, look at a request in the service's own list of deliveries (GitHub: **Recent deliveries** of the webhook). If the header that `signature_header` names is not among the headers there, it is one of these two. A wrong secret is different: the page says that it does not match, until a first check has passed.
 - **Some requests are refused before the route,** with other answers. The check that every request to Polvo passes ([`http/security.rs`](../apps/server/src/http/security.rs), `check_request_source`) comes first, in this order, also for a request that is signed correctly:
 
   | Request | Answer |
@@ -172,13 +173,30 @@ Read each with a fallback, and ignore keys you do not know: Polvo may add some. 
 
   After it: `405` for a method other than `POST`, and `413` for a body over 256 KiB, before the token and the signature are looked at. So a proxy that rewrites `Host` gets `403` for every delivery: it must pass `Host` on unchanged ([Set up Slack](slack.md#set-up-slack)).
 - **A setup challenge** (Slack's `url_verification`) is echoed as plain text, after the check, also before the space is connected. Only its time is saved, for the page. `hmac-sha256` has no challenge: the first request with a right signature counts as the check. Before the space is connected, that request too is answered with `401` and not kept, so the service may show it as failed while the page says that the address was checked. When a first request has a wrong signature, that is noted too, once for each secret: the page then says that the secret does not match.
-- **What is saved of a request:** the body, and these headers if they came: those of the signature (two with `slack-v0`, one with `hmac-sha256`), and `content-type`. Nothing else, since a proxy may add secrets of its own. The same signed request sent again is answered with `200` and not saved twice.
+- **What is saved of a request:** the body, and these headers if they came: those of the signature (two with `slack-v0`, one with `hmac-sha256`), `content-type`, and those that [`webhook.headers`](#more-headers-for-receive) names. Nothing else, since a proxy may add secrets of its own. The same signed request sent again is answered with `200` and not saved twice.
 - **The answer is `200` with no body,** at once. If Polvo cannot save, it is `500`, so that the service sends again.
 - **The body and the headers are erased** when `receive` has read them. An event that may start work is kept as `receive` answered it until its last run has ended. Its `id` stays for two days, to know a repeat.
 
 **The program** ([`extensions/receive.rs`](../apps/server/src/extensions/receive.rs)) runs later, from what was saved, one request after the other in the order they came: one worker does this for the whole server ([`workflows/events.rs`](../apps/server/src/workflows/events.rs), `dispatch`).
 
-It gets `{ "headers": {…}, "body": "<the raw body>" }` on stdin. The header names are lowercase. Only the body is signed, and with `slack-v0` the time, so trust nothing else in the headers.
+It gets `{ "headers": {…}, "body": "<the raw body>" }` on stdin. The header names are lowercase. The headers are those of the signature, `content-type`, and those that the manifest names, each only if it came.
+
+**Trust no header.** Only the body is signed, and with `slack-v0` the time. Someone with a copy of one signed request can send it with other headers. So use a header to choose how to read the body, then check that the body fits: when `x-github-event` says `issue_comment`, the body must have a `comment`. Take `id`, `from` and `restricted` from the body whenever it has them.
+
+### More headers for `receive`
+
+Some services say only in a header what kind of event it is. The manifest names such headers:
+
+```yaml
+webhook: { signing: hmac-sha256, signature_header: x-hub-signature-256, secret: webhook_secret, headers: [x-github-event, x-github-delivery] }
+```
+
+- **At most 8 names,** in lowercase, each once. A header that `receive` gets anyway (those of the signature, and `content-type`) is refused.
+- **A name that may hold a credential or the webhook's address is refused.** That is every name with one of these in it: `auth`, `cookie`, `token`, `secret`, `key`, `pass`, `credential`, `jwt`, `oidc`, `assertion`, `session`, `url`, `uri`, `path`. So `authorization`, `x-api-key`, `cf-access-jwt-assertion` and `x-original-url` are refused, and `x-forwarded-for` is not. The rule looks at the name only, so it also refuses a harmless one such as `idempotency-key`.
+- **A value longer than 256 characters, or with other characters than visible ASCII, spaces and tabs, is left out,** as if the header had not come. Of a header that came twice, `receive` gets the first.
+- **They do not make a request a new one.** A repeat is known by what is signed, so `receive` sees the headers of the first delivery only.
+
+### What `receive` answers
 
 It must print `null` to drop the request, or one object:
 
@@ -292,7 +310,7 @@ Every place where `api: 0` is shaped by Slack alone, or is known to be unfinishe
 1. **The name of the folder is in the code.** A renamed copy must change `action: slack.post` in its workflows, the event names in `receive.py` and the `"slack."` in `post.py` ([The folder is Polvo's](slack.md#the-folder-is-polvos)). A program is not told its own id.
 2. **Two signing schemes.** `slack-v0` is Slack's alone: its headers, what is signed and the setup challenge. `hmac-sha256` fits every service that signs the raw body and sends the signature as hex. One that signs in another way, such as with a time of its own, needs a change of the core.
 3. **Unsigned webhooks are not possible.** `events` needs `webhook`, except for `polvo`, and `webhook` needs a scheme and a secret. Whether to take a service that does not sign is open.
-4. **`receive` sees only the headers of the signature and `content-type`.** A service that says the kind of event in a header cannot tell `receive`.
+4. **`receive` sees only the headers that the manifest names,** and those of the signature and `content-type`. [Some names are refused](#more-headers-for-receive), also where the header is harmless.
 5. **One request is one event.** `receive` answers one object or `null`. A service that sends several events in one request cannot be read.
 6. **Every event needs a person and a conversation.** `from` and `conversation` must not be empty, and an event without a sender starts nothing. An event that no person sent, such as a booking, has to make both up.
 7. **The answer to a request is fixed:** `200` with no body, or Slack's challenge. A service that wants something in the answer gets nothing.

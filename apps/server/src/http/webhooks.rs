@@ -18,6 +18,10 @@ use crate::http::AppState;
 /// The longest body that is read. An event of Slack is a few KiB.
 pub(super) const MAX_BODY_BYTES: usize = 256 * 1024;
 
+/// The longest value that is kept of a header from `webhook.headers`. A longer one is left out: a
+/// part of a value would say something else.
+const MAX_HEADER_CHARS: usize = 256;
+
 /// Checks the signature, then saves the request and answers at once: `receive` and the work
 /// it starts come later, from what was saved. A setup challenge is echoed, and only its time is
 /// saved. The page shows whether the service's check of the address passed.
@@ -86,7 +90,8 @@ fn take(
         tracing::warn!(%space_id, extension_id = %id, "refused a webhook request: the connection has no signing secret");
         return Ok(None);
     };
-    let verified = match verify_webhook(webhook.signing, secret, headers, body, Utc::now()) {
+    let verified = match verify_webhook(webhook.signing.clone(), secret, headers, body, Utc::now())
+    {
         Ok(verified) => verified,
         Err(err) => {
             // The service asked, and the owner saved another secret: the page says so.
@@ -111,14 +116,21 @@ fn take(
         return Ok(None);
     };
     // What `receive` reads, and all that is kept: a proxy may have added its own secrets.
+    let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
     let mut texts = BTreeMap::new();
-    for name in verified
-        .signed_headers()
+    for name in webhook
+        .signing
+        .headers()
         .into_iter()
         .chain(["content-type"])
     {
-        if let Some(value) = headers.get(name).and_then(|value| value.to_str().ok()) {
+        if let Some(value) = text(name) {
             texts.insert(name, value);
+        }
+    }
+    for name in &webhook.headers {
+        if let Some(value) = text(name.as_str()).filter(|value| value.len() <= MAX_HEADER_CHARS) {
+            texts.insert(name.as_str(), value);
         }
     }
     let key = verified.delivery_key();

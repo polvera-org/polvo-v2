@@ -23,6 +23,16 @@ const MAX_CHALLENGE_BYTES: usize = 1024;
 const SLACK_SIGNATURE_HEADER: &str = "x-slack-signature";
 const SLACK_TIMESTAMP_HEADER: &str = "x-slack-request-timestamp";
 
+impl WebhookSigning {
+    /// The names of the headers that hold the signature and, if one is signed, the time.
+    pub fn headers(&self) -> Vec<&str> {
+        match self {
+            Self::SlackV0 => vec![SLACK_SIGNATURE_HEADER, SLACK_TIMESTAMP_HEADER],
+            Self::HmacSha256 { signature_header } => vec![signature_header.as_str()],
+        }
+    }
+}
+
 /// A webhook request that passed the checks of its scheme.
 ///
 /// Only [`verify_webhook`] creates one, so methods on this type — including [`Self::challenge`] —
@@ -94,14 +104,6 @@ impl<'a> VerifiedWebhook<'a> {
     /// The verified raw request body bytes.
     pub fn body(&self) -> &'a [u8] {
         self.body
-    }
-
-    /// The names of the headers that hold the signature and, if one is signed, the time.
-    pub fn signed_headers(&self) -> Vec<&str> {
-        match &self.signing {
-            WebhookSigning::SlackV0 => vec![SLACK_SIGNATURE_HEADER, SLACK_TIMESTAMP_HEADER],
-            WebhookSigning::HmacSha256 { signature_header } => vec![signature_header.as_str()],
-        }
     }
 
     /// The signature that was checked, as text. The same request sent again has the same one,

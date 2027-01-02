@@ -84,6 +84,8 @@ impl Manifest {
 pub struct WebhookConfig {
     /// The signature scheme that Polvo checks in the core.
     pub signing: WebhookSigning,
+    /// More headers that `receive` gets, as they came. They are not signed.
+    pub headers: Vec<HeaderName>,
     /// The key of the credential in `credentials` that holds the signing secret.
     pub secret: String,
 }
@@ -105,6 +107,8 @@ pub enum WebhookSigning {
 struct WebhookKeys {
     signing: SigningKey,
     signature_header: Option<String>,
+    #[serde(default)]
+    headers: Vec<String>,
     secret: String,
 }
 
@@ -132,11 +136,61 @@ impl TryFrom<WebhookKeys> for WebhookConfig {
                 "`webhook.signature_header` is needed with `hmac-sha256`: the header that holds the signature"
             ),
         };
+        let headers = more_headers(&signing, &keys.headers)?;
         Ok(Self {
             signing,
+            headers,
             secret: keys.secret,
         })
     }
+}
+
+/// How many headers `webhook.headers` may name.
+const MAX_MORE_HEADERS: usize = 8;
+
+/// A header with one of these in its name is never given to `receive`, whose answer can reach an
+/// agent: a proxy may have put a credential in it, or the address of the webhook. By a part of the
+/// name, since each proxy has names of its own, such as `x-amzn-oidc-accesstoken`. Too many names
+/// are refused rather than too few: one can be allowed later, and none can be taken back.
+const PRIVATE_IN_A_NAME: [&str; 14] = [
+    "auth",
+    "cookie",
+    "token",
+    "secret",
+    "key",
+    "pass",
+    "credential",
+    "jwt",
+    "oidc",
+    "assertion",
+    "session",
+    "url",
+    "uri",
+    "path",
+];
+
+/// `webhook.headers`, without what `receive` gets anyway and what it must never get.
+fn more_headers(signing: &WebhookSigning, names: &[String]) -> Result<Vec<HeaderName>> {
+    if names.len() > MAX_MORE_HEADERS {
+        bail!("`webhook.headers` names more than {MAX_MORE_HEADERS} headers");
+    }
+    let mut headers = Vec::new();
+    for name in names {
+        let header = header_name("webhook.headers", name)?;
+        if let Some(part) = PRIVATE_IN_A_NAME.iter().find(|part| name.contains(*part)) {
+            bail!(
+                "`webhook.headers`: `{name}` has `{part}` in its name, so it may hold a credential or the address of the webhook"
+            );
+        }
+        if name == "content-type" || signing.headers().contains(&name.as_str()) {
+            bail!("`webhook.headers`: `receive` gets `{name}` without naming it here");
+        }
+        if headers.contains(&header) {
+            bail!("`webhook.headers` has `{name}` twice");
+        }
+        headers.push(header);
+    }
+    Ok(headers)
 }
 
 /// A header that the manifest names under `key`. In lowercase, as `receive` gets it.

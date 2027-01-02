@@ -578,3 +578,44 @@ async fn a_signed_request_checks_the_address_and_no_challenge_is_echoed() {
     assert_eq!((answer.0, answer.2.as_str()), (StatusCode::OK, ""));
     assert_eq!(saved(&fx).len(), 1);
 }
+
+#[tokio::test]
+async fn the_headers_that_the_manifest_names_are_saved_and_make_no_new_request() {
+    let fx = Fixture::new(0);
+    let named =
+        "headers: [x-github-event, x-github-delivery, x-long, x-too-long, x-not-sent], secret:";
+    install(&fx, "github", &BODY_SIGNED.replace("secret:", named));
+    let path = connect(&fx, "github").await;
+    let good = hmac_sha256(SECRET, MENTION.as_bytes());
+    let (long, too_long) = ("a".repeat(256), "a".repeat(257));
+    let request = |delivery: &str| {
+        let mut request = body_signed(&path, &[&good], MENTION);
+        for (name, value) in [
+            ("x-github-event", "ping"),
+            ("x-github-delivery", delivery),
+            ("x-long", &long),
+            ("x-too-long", &too_long),
+            ("x-github-hook-id", "not named"),
+            ("authorization", "Basic made-up"),
+            ("cookie", "proxy_session=made-up"),
+        ] {
+            request.headers_mut().insert(name, value.parse().unwrap());
+        }
+        request
+    };
+
+    assert_eq!(send(&fx, request("first")).await.0, StatusCode::OK);
+    let kept = json!({
+        "x-hub-signature-256": good,
+        "x-github-event": "ping",
+        "x-github-delivery": "first",
+        "x-long": long,
+    });
+    assert_eq!(saved(&fx), [(kept.clone(), MENTION.to_string())]);
+    assert!(woken(&fx).await);
+
+    // They are not signed, so another value is still the same request.
+    assert_eq!(send(&fx, request("second")).await.0, StatusCode::OK);
+    assert_eq!(saved(&fx), [(kept, MENTION.to_string())]);
+    assert!(!woken(&fx).await);
+}

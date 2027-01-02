@@ -268,14 +268,23 @@ async fn an_event_signed_by_its_body_alone_starts_its_run_once() {
     let file = (slack.fx.services.data_dir).join("extensions/slack/extension.yaml");
     let manifest = std::fs::read_to_string(&file).unwrap().replace(
         "signing: slack-v0",
-        "signing: hmac-sha256, signature_header: x-cal-signature-256",
+        "signing: hmac-sha256, signature_header: x-cal-signature-256, headers: [x-kind]",
     );
     std::fs::write(&file, manifest).unwrap();
+    // What only a header says reaches `receive`.
+    let receive = "import json, sys
+request = json.load(sys.stdin)
+event = json.loads(request['body'])
+event['event'] = 'slack.' + request['headers']['x-kind']
+print(json.dumps(event))
+";
+    std::fs::write(file.with_file_name("receive.py"), receive).unwrap();
     let send = async |event: &Value| {
         let body = event.to_string();
         let request = http::Request::post(&slack.path)
             .header("host", "127.0.0.1:4141")
             .header("x-cal-signature-256", hmac_sha256(SECRET, body.as_bytes()))
+            .header("x-kind", "mention")
             .body(Body::from(body))
             .unwrap();
         let answer = slack.fx.app.clone().oneshot(request).await.unwrap();
