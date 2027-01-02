@@ -351,8 +351,7 @@ export function Connect({
           !extension.webhook_refused_at && (
             <>
               <b>{part.help?.title ?? 'Nothing yet. Check these, in this order:'}</b>
-              <Words text={part.help?.text ?? `${title} has exactly the address below, and can reach it from the internet.`} />
-              {address && <Copy text={address} label="Copy the address" />}
+              <Words text={part.help?.text ?? `${title} has exactly the address above, and can reach it from the internet.`} />
               {secret && (
                 <div>
                   <Button variant="link" onClick={() => give(secret.key)}>
@@ -448,6 +447,7 @@ export function Connect({
                     </Button>
                   </div>
                 )}
+                {part.address_check && address && <Copy text={address} label="Copy the address" />}
                 {part.address_check && !missingOf(extension, [part]).length && !redo && waiting(part)}
               </Part>
             )
