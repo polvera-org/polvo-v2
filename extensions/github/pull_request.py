@@ -7,7 +7,8 @@ Both read of the call (docs/github.md has the same list):
 
 `read` answers with the pull request, whether it is of the token's own account, and how the jobs of
 GitHub Actions on its last commit ended. A token with fine-grained rights cannot read the checks of
-other apps: GitHub's Checks API takes none.
+other apps: GitHub's Checks API takes none. Whoever opened the pull request wrote its title, text and
+branch, and can name its workflows, jobs and steps.
 
   input.only_unreported_failure  True: skip, unless there is a failure to report. That is an open
                     pull request of the token's own account, with a failed job on its last commit,
@@ -20,6 +21,9 @@ other apps: GitHub's Checks API takes none.
                     result of the one step that this step depends on.
   input.once_per_commit  True: skip, if this account posted such a comment for the commit already.
                     The commit is that of the event, or else the last one of the pull request.
+
+No comment notifies someone by an `@name`: the text can quote a stranger, such as in a line of a log.
+One of `once_per_commit` begins with the commit that it is about.
 
 The last line of every comment is a marker that GitHub does not show. receive.py drops a comment
 that has it, and it holds the commit of `once_per_commit`: nothing is stored anywhere else.
@@ -37,10 +41,13 @@ import urllib.request
 API = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 # GitHub takes 65,536 characters in a comment. The marker needs a few.
 MAX_COMMENT_CHARS = 65_000
-# A teammate reads the last 12,000 characters of a step's result: the description and the failed
-# jobs fit in them together.
+# A teammate reads the last 12,000 characters of a step's result, and the failed jobs come early in it.
+MAX_ANSWER_CHARS = 12_000
 MAX_DESCRIPTION_CHARS = 6_000
 MAX_FAILED_JOBS = 20
+MAX_NAME_CHARS = 100
+# An `@`, also as the HTML entity that GitHub shows as one.
+AT = re.compile(r"@|&#0*64(?!\d);?|&#x0*40(?![\da-f]);?|&commat;", re.I | re.A)
 
 FAILED = ("failure", "timed_out", "startup_failure")
 PASSED = ("success", "neutral", "skipped")
@@ -144,9 +151,12 @@ def place_of(given, event):
 def failures_and_state(github, repository, commit):
     """The failed jobs of GitHub Actions on a commit, and how all of them stand."""
     newest = {}
-    # The newest come first. A workflow that ran again for the same reason replaces its old run.
+    # The newest come first. A workflow that ran again for the same reason replaces its old run, but
+    # a run that was skipped checked nothing.
     for run in github.all(f"/repos/{repository}/actions/runs?head_sha={commit}", "workflow_runs"):
-        newest.setdefault((run["workflow_id"], run["event"]), run)
+        why = (run["workflow_id"], run["event"])
+        if why not in newest or newest[why]["conclusion"] == "skipped":
+            newest[why] = run
     failed, ends = [], []
     for run in newest.values():
         ends.append(run["conclusion"])
@@ -156,17 +166,17 @@ def failures_and_state(github, repository, commit):
         jobs = github.all(f"/repos/{repository}/actions/runs/{run['id']}/jobs", "jobs")
         bad = [job for job in jobs if job["conclusion"] in FAILED]
         for job in bad:
-            steps = [step["name"] for step in job.get("steps") or [] if step["conclusion"] in FAILED]
+            steps = [name(step["name"]) for step in job.get("steps") or [] if step["conclusion"] in FAILED]
             failed.append(
                 {
-                    "check": f"{run['name']} / {job['name']}",
+                    "check": f"{name(run['name'])} / {name(job['name'])}",
                     "step": steps[0] if steps else None,
                     "log": job["html_url"],
                 }
             )
         if not bad and run["conclusion"] in FAILED:
             # Such as a workflow file that GitHub cannot read: it has no job.
-            failed.append({"check": run["name"], "step": None, "log": run["html_url"]})
+            failed.append({"check": name(run["name"]), "step": None, "log": run["html_url"]})
     if failed:
         state = "failed"
     elif None in ends:
@@ -176,6 +186,33 @@ def failures_and_state(github, repository, commit):
     else:
         state = "passed" if all(end in PASSED for end in ends) else "stopped"
     return failed, state
+
+
+def name(text):
+    """A name as one short line, without characters that nobody sees."""
+    seen = "".join(char if char.isprintable() else " " for char in text or "")
+    line = " ".join(seen.split())
+    return line if len(line) <= MAX_NAME_CHARS else f"{line[: MAX_NAME_CHARS - 1]}…"
+
+
+def description(text, most):
+    if len(text) <= most:
+        return text
+    return f"{text[:most]}\n\n(The description was longer. Polvo cut the rest.)"
+
+
+def fit(pull):
+    """Shortens the description of a long answer, and only then leaves out failed jobs."""
+    text, most = pull["text"], MAX_DESCRIPTION_CHARS
+    pull["text"] = description(text, most)
+    # As Polvo writes it for the next step: without spaces.
+    while len(json.dumps(pull, ensure_ascii=False, separators=(",", ":"))) > MAX_ANSWER_CHARS:
+        if most:
+            most //= 2
+            pull["text"] = description(text, most)
+        else:
+            pull["checks"]["failed"].pop()
+    return pull
 
 
 def marker(commit=None):
@@ -212,21 +249,18 @@ def read(github, given, event):
             skip("no job of GitHub Actions failed on the last commit")
         if is_reported(github, repository, number, commit, me):
             skip("this account commented on the failure of this commit already")
-    text = pull["body"] or ""
-    if len(text) > MAX_DESCRIPTION_CHARS:
-        text = f"{text[:MAX_DESCRIPTION_CHARS]}\n\n(The description was longer. Polvo cut the rest.)"
-    answer(
+    found = fit(
         {
             "repository": repository,
             "number": number,
             "url": pull["html_url"],
             "title": pull["title"],
-            "text": text,
+            "text": pull["body"] or "",
             "state": "merged" if pull.get("merged") else pull["state"],
             "draft": bool(pull.get("draft")),
             "author": pull["user"]["login"] if pull["user"] else "ghost",
             "own": own,
-            "branch": pull["head"]["ref"],
+            "branch": name(pull["head"]["ref"]),
             "commit": commit,
             "checks": {
                 "state": state,
@@ -235,6 +269,7 @@ def read(github, given, event):
             },
         }
     )
+    answer(found)
 
 
 def text_of(given, results):
@@ -260,6 +295,8 @@ def comment(github, given, event, results):
     text = text_of(given, results)
     if not text:
         skip("there is no text to post")
+    # A character that nobody sees parts the `@` from the name, so GitHub finds no one to notify.
+    text = AT.sub("@\u200b", text)
     if len(text) > MAX_COMMENT_CHARS:
         fail(f"The text is over {MAX_COMMENT_CHARS:,} characters. Nothing was posted.")
     repository, number = place_of(given, event)
@@ -271,6 +308,8 @@ def comment(github, given, event, results):
         commit = commit or github.ask(f"/repos/{repository}/pulls/{number}")["head"]["sha"]
         if is_reported(github, repository, number, commit, github.me()):
             skip("this account commented on this commit already")
+        # A push can come before the comment.
+        text = f"About commit {commit[:7]}.\n\n{text}"
     path = f"/repos/{repository}/issues/{number}/comments"
     posted = github.ask(path, f"{text}\n\n{marker(commit)}")
     answer({"ok": True, "url": posted.get("html_url")})

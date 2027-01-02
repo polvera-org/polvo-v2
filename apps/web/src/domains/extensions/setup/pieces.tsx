@@ -9,7 +9,7 @@ import './setup.css'
 /** How long nothing may come before the page says what to look at. */
 const LATE_MS = 60_000
 
-const STAGES: Record<Stage, string> = { connect: 'Connect', answer: 'Who answers', try: 'Try it' }
+const STAGES: Record<Stage, string> = { connect: 'Connect', answer: 'Agent', try: 'Try it' }
 
 /** Where the setup is, and how to get to a stage that is done. */
 export type Way = { stages: Stage[]; now: Stage; reached: Stage; choose: (stage: Stage) => void; close: () => void }

@@ -64,7 +64,7 @@ function ConnectedEvents({ spaceId, extension, extensions, agents, files, addSec
       {unfinished && (
         <div className="extension-error event-changed extension-unfinished">
           <span>
-            <b>Setup is not finished.</b> Next: choose who answers in {extension.title}.
+            <b>Setup is not finished.</b> Next: choose the agent for {extension.title}.
           </span>
           <Button variant="primary" onClick={openSetup}>
             Go on

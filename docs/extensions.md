@@ -60,7 +60,7 @@ Without `setup`, the page shows all fields and one button. With it, the page lea
 | --- | --- |
 | `connect` | The parts of the first stage, at least one. Each has `title`, `text`, and `fields`, `address_check: true` or both. It can have `link`, `help` and `text_without_address`. |
 | `answer` | `workflow`, the name of a file in the extension's `workflows/`, and `events`, without the id: `[dm, mention]`. The second stage: the owner picks an agent, reads and approves it, and the page puts the file into the space. A part of `connect` must ask for the secret that `webhook` names: without it no message is accepted. |
-| `try` | What to try then. Each has `title`, `text`, `event` (one of those in `answer`) and `until`: `sender_allowed` (the owner let the sender of the message in) or `answered` (its run is done). It can have `copy`, a list of texts to copy, and `help`. |
+| `try` | What to try then. Each has `title`, `text`, `event` (one of those in `answer`) and `until`: `sender_allowed` (the owner let the sender of the message in) or `answered` (its run is done). With it, the second stage speaks of messages and answers; without it, of events. It can have `copy`, a list of texts to copy, and `help`. |
 
 - **`fields`** are keys of `credentials` and `settings`. Each is asked for once, and every credential that is needed must be asked for. A setting may stay empty: it holds nothing up.
 - **`address_check`** makes the part show the webhook address, to copy, and wait until the service checked it. The part, or one before it, must ask for the secret that `webhook` names.
@@ -313,7 +313,7 @@ Every place where `api: 0` is shaped by Slack alone, or is known to be unfinishe
 
 **The setup, shaped by Slack.** What GitHub's needed and did not find:
 
-- **The second and third stage are about a person who writes a message and gets an answer.** The page says "reads each message and writes the answer" for a finished check too. `try` can only wait for a sender who says "this is me", or for a run that is done, and a run that skipped is done as well. So GitHub has no `try`, and the owner goes to the allowlist without being led there.
+- **The second and third stage are about a person who writes a message and gets an answer.** Without `try` the page speaks of events and work instead of messages and answers. `try` can only wait for a sender who says "this is me", or for a run that is done, and a run that skipped is done as well. So GitHub has no `try`, and the owner goes to the allowlist without being led there.
 - **No part can ask for something that is no field of the connection,** such as the name of a repository. So there is no link to the page where its webhook is made: the text says the way.
 - **A secret that the owner makes up** has no button that makes one, and is not shown again when the service needs the same text in the next part.
 - **A part has one `link`,** and a field one `prefix`. GitHub's tokens start with `github_pat_` or `ghp_`, so the field names neither and takes any text.
